@@ -1,0 +1,6 @@
+{
+  "name": "Jack’s Hill — Neueklasse Modular Cassette Studio",
+  "description": "Interactive 3D modular timber-cassette house configurator, Jamaican-dollar bill of materials, architectural progression album, and specification desk for Bucht Werke at Jack’s Hill.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

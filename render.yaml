@@ -1,0 +1,57 @@
+# Render.com Blueprint — Modular Timber-Cassette Architecture & Mill Platform
+# Push this repository to GitHub, then choose "New + → Blueprint" on Render.com.
+# Render provisions both the Node.js web service and Managed PostgreSQL automatically
+# and redeploys on every push to the `main` branch.
+
+services:
+  - type: web
+    name: modular-cassette-studio
+    runtime: node
+    plan: starter
+    branch: main
+    autoDeploy: true
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: modular-cassette-postgres
+          property: connectionString
+      # Optional: leave ADMIN_EMAIL / ADMIN_PASSCODE unset to use the interactive
+      # First-Run Setup Wizard in the browser on first visit.
+      # Set them here to auto-provision the Admin account & brand on first boot.
+      - key: ADMIN_NAME
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSCODE
+        sync: false
+      - key: BRAND_NAME
+        sync: false
+      - key: STUDIO_NAME
+        sync: false
+      - key: MILL_NAME
+        sync: false
+      - key: LOCATION_LABEL
+        sync: false
+      - key: CURRENCY_SYMBOL
+        sync: false
+      - key: CURRENCY_CODE
+        sync: false
+      - key: TAX_LABEL
+        sync: false
+      - key: TAX_RATE_PCT
+        sync: false
+      - key: ORDER_PREFIX
+        sync: false
+      - key: SEED_SAMPLE_DATA
+        value: "true"
+
+databases:
+  - name: modular-cassette-postgres
+    plan: free
+    databaseName: modular_cassette
+    user: cassette_app
