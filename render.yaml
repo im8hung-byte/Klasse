@@ -36,40 +36,40 @@ services:
         generateValue: true
       # Optional: set ADMIN_EMAIL + ADMIN_PASSCODE to skip the setup wizard entirely.
       - key: ADMIN_NAME
-        sync: false
+        value: "Delgado Dixon"
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSCODE
         sync: false
-      # Optional zero-touch branding, mill & currency defaults (editable in Staff Console).
+      # Prefilled non-secret branding, mill, currency & region defaults (editable in Staff Console).
       - key: BRAND_NAME
-        sync: false
+        value: "Modular Timber Studio"
       - key: STUDIO_NAME
-        sync: false
+        value: "Jack’s Hill — Neueklasse Modular Cassette Studio"
       - key: MILL_NAME
-        sync: false
+        value: "Central Mill 01"
       - key: LOCATION_LABEL
-        sync: false
+        value: ""
       - key: EDITION_LABEL
-        sync: false
+        value: ""
       - key: HERO_HEADLINE
-        sync: false
+        value: "A house you can carry, bolt, and expand."
       - key: CONTACT_EMAIL
         sync: false
       - key: ORDER_PREFIX
-        sync: false
+        value: "JH"
       - key: CURRENCY_SYMBOL
-        sync: false
+        value: "J$"
       - key: CURRENCY_CODE
-        sync: false
+        value: "JMD"
       - key: TAX_LABEL
-        sync: false
+        value: "GCT"
       - key: TAX_RATE_PCT
-        sync: false
+        value: "15"
       - key: DEFAULT_REGION
-        sync: false
+        value: "St Andrew"
       - key: REGIONS_LIST
-        sync: false
+        value: "Kingston,St Andrew,St Thomas,Portland,St Mary,St Ann,Trelawny,St James,Hanover,Westmoreland,St Elizabeth,Manchester,Clarendon,St Catherine"
       - key: SEED_SAMPLE_DATA
         value: "false"
       # Optional outbound email (Resend.com; logs to SQL outbox when unset).
