@@ -909,7 +909,9 @@ export async function createApp(customSqlitePath?: string) {
       const nowTime = new Date().toTimeString().slice(0, 5);
       const resolvedSiteAddress = siteLocationDetail
         ? `${parish} · ${siteLocationDetail}`
-        : `${parish} · ${siteCfg.locationLabel}`;
+        : siteCfg.locationLabel
+          ? `${parish} · ${siteCfg.locationLabel}`
+          : parish;
 
       await db.run(
         `INSERT INTO orders (

@@ -63,8 +63,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   brandName: DEFAULT_BRAND_NAME,
   studioName: DEFAULT_ASSOCIATE_STUDIO_NAME,
   millName: 'Central Mill 01',
-  locationLabel: 'Hillside & Regional Delivery',
-  editionLabel: 'System Edition 2026',
+  locationLabel: '',
+  editionLabel: '',
   heroHeadline: 'A house you can carry, bolt, and expand.',
   heroSubheadline:
     'Precision-milled 50-inch timber cassettes engineered for hillside tracks. Zero face bolts, strictly level 50×26" clerestories, and 100% swappable wall bays that grow from a starter fence into a 40-foot ridge residence.',
@@ -197,8 +197,24 @@ export function sanitizeSiteSettings(
     brandName: ensureAppNameBolt(rawBrand, DEFAULT_BRAND_NAME),
     studioName: ensureAppNameBolt(rawStudioCandidate, DEFAULT_ASSOCIATE_STUDIO_NAME),
     millName: cleanText(src.millName, base.millName, 80),
-    locationLabel: cleanText(src.locationLabel, base.locationLabel, 100),
-    editionLabel: cleanText(src.editionLabel, base.editionLabel, 80),
+    locationLabel:
+      typeof src.locationLabel === 'string'
+        ? (() => {
+            const trimmed = src.locationLabel.trim().replace(/\s+/g, ' ').slice(0, 100);
+            return trimmed === 'Hillside & Regional Delivery' ? '' : trimmed;
+          })()
+        : base.locationLabel === 'Hillside & Regional Delivery'
+          ? ''
+          : base.locationLabel,
+    editionLabel:
+      typeof src.editionLabel === 'string'
+        ? (() => {
+            const trimmed = src.editionLabel.trim().replace(/\s+/g, ' ').slice(0, 80);
+            return trimmed === 'System Edition 2026' ? '' : trimmed;
+          })()
+        : base.editionLabel === 'System Edition 2026'
+          ? ''
+          : base.editionLabel,
     heroHeadline: cleanText(src.heroHeadline, base.heroHeadline, 140),
     heroSubheadline: cleanText(src.heroSubheadline, base.heroSubheadline, 360),
     contactEmail: cleanText(src.contactEmail, base.contactEmail, 120),

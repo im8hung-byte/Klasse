@@ -422,7 +422,7 @@ export function generateBuilderReturnBriefText(settings: SiteSettings): string {
   const lines: string[] = [
     '========================================================================',
     `${settings.brandName.toUpperCase()} — FORMAL BUILDER RETURN & ARCHITECT DESIGN BRIEF`,
-    `${settings.studioName} · ${settings.locationLabel} · ${settings.editionLabel}`,
+    [settings.studioName, settings.locationLabel, settings.editionLabel].filter(Boolean).join(' · '),
     '========================================================================',
     '',
     `SUBJECT: ${BUILDER_RETURN_DIRECTIVE.subject}`,
@@ -461,7 +461,7 @@ export function generateBuilderReturnBriefText(settings: SiteSettings): string {
     '--- 3D ORBITAL HOUSE & FACTORY DIGITAL TWIN PBR PARITY ---',
     ...ORBITAL_FIDELITY_SPEC.map((s) => `* ${s.material}: ${s.spec}`),
     '',
-    `Contact / Stewardship: ${settings.contactEmail} · ${settings.millName} (${settings.locationLabel})`,
+    `Contact / Stewardship: ${settings.contactEmail} · ${settings.millName}${settings.locationLabel ? ` (${settings.locationLabel})` : ''}`,
   ];
   return lines.join('\n');
 }

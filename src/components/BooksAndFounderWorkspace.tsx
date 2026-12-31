@@ -358,7 +358,13 @@ export function BooksAndFounderWorkspace({
       <div className="bg-[#FFFFFF] rounded-[32px] border border-[#E3E5E2] p-7 sm:p-9 flex flex-col lg:flex-row lg:items-end justify-between gap-6 shadow-[0_8px_28px_-14px_rgba(19,19,20,0.06)]">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#8F5B30]">
-            {siteSettings.studioName} Publications · {siteSettings.locationLabel} · {siteSettings.editionLabel}
+            {[
+              `${siteSettings.studioName} Publications`,
+              siteSettings.locationLabel,
+              siteSettings.editionLabel,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
           <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#131314] mt-2 leading-[1.06] tracking-tight">
             Books, Technical Papers &amp; Founder
@@ -437,14 +443,17 @@ export function BooksAndFounderWorkspace({
                 </div>
               </div>
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-wider text-[#8F5B30]">
-                  {siteSettings.editionLabel}
-                </p>
+                {siteSettings.editionLabel && (
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#8F5B30]">
+                    {siteSettings.editionLabel}
+                  </p>
+                )}
                 <h2 className="font-display text-lg font-semibold text-[#131314] mt-0.5">
                   {siteSettings.heroHeadline}
                 </h2>
                 <p className="text-xs text-[#5F6368] mt-1 leading-relaxed">
-                  Cloth-bound monograph documenting the timber-cassette system, joinery matrices, and {siteSettings.locationLabel} builds.
+                  Cloth-bound monograph documenting the timber-cassette system, joinery matrices, and{' '}
+                  {siteSettings.locationLabel ? `${siteSettings.locationLabel} builds.` : 'built works.'}
                 </p>
               </div>
             </div>
@@ -935,7 +944,9 @@ export function BooksAndFounderWorkspace({
           <div className="lg:col-span-7 bg-[#FFFFFF] border border-[#E3E5E2] rounded-[28px] p-7 sm:p-10 space-y-6">
             <div>
               <p className="font-mono text-xs text-[#8F5B30]">
-                Founder’s Note · {siteSettings.studioName} · {siteSettings.locationLabel}
+                {['Founder’s Note', siteSettings.studioName, siteSettings.locationLabel]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#131314] mt-2 leading-tight tracking-tight">
                 “The shop will one day be a business. The privilege is to understand the house.”

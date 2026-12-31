@@ -238,7 +238,7 @@ export function generateProjectDossierText(
   const lines = [
     `${settings.brandName.toUpperCase()} — ARCHITECTURAL PROJECT DOSSIER`,
     `${dossier.archiveNumber} · ${dossier.name}`,
-    `Published by ${settings.studioName} (${settings.millName} · ${settings.editionLabel})`,
+    `Published by ${settings.studioName} (${[settings.millName, settings.editionLabel].filter(Boolean).join(' · ')})`,
     '========================================================================',
     '',
     '1. GEOMETRY & CHASSIS SPECIFICATION',

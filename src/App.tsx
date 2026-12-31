@@ -1197,7 +1197,9 @@ export function App() {
                 {siteSettings.heroSubheadline}
               </p>
               <p className="font-mono text-[11px] text-[#8E918F]">
-                {siteSettings.studioName} · {siteSettings.millName} · {siteSettings.editionLabel}
+                {[siteSettings.studioName, siteSettings.millName, siteSettings.editionLabel]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
 

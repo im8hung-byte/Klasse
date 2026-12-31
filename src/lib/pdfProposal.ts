@@ -89,7 +89,7 @@ export function downloadArchitecturalPdfProposal(options: {
   doc.setFontSize(8.5);
   doc.setTextColor(102, 102, 108);
   doc.text(`${studioClean}  |  ${siteSettings.millName}`, margin, 22.5);
-  doc.text(`${siteSettings.locationLabel}  |  ${siteSettings.contactEmail}`, margin, 27.5);
+  doc.text([siteSettings.locationLabel, siteSettings.contactEmail].filter(Boolean).join('  |  '), margin, 27.5);
   doc.text(`Architectural Specification & Budget Dossier  |  Issued ${dateStr}`, margin, 33);
 
   // Right-aligned Total Badge (Google Carbon Obsidian)
@@ -316,7 +316,9 @@ export function downloadArchitecturalPdfProposal(options: {
   const siteLines = [
     selectedParcel
       ? `Selected Parcel: ${selectedParcel.name} (${selectedParcel.parish}) · Elev ${selectedParcel.elevationFt.toLocaleString()} ft · ${selectedParcel.coordinates}`
-      : `Region: ${siteSettings.locationLabel}`,
+      : siteSettings.locationLabel
+        ? `Region: ${siteSettings.locationLabel}`
+        : `Region: ${siteSettings.defaultRegion}`,
     `Slope Check (${siteCheck.pitchDeg}°): ${siteCheck.slopeStatus} — ${siteCheck.slopeNote}`,
     `Foundation Recommendation: ${siteCheck.recommendedFoundation}`,
     `2-Person Track Carry: ${siteCheck.carryStatus} — ${siteCheck.carryNote}`,

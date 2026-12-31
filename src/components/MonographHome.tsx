@@ -129,7 +129,9 @@ export function MonographHome({
       <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-10">
         <div className="max-w-4xl mx-auto text-center space-y-5">
           <p className="font-mono text-xs text-[#5E6063]">
-            {siteSettings.studioName} · {siteSettings.locationLabel} · {siteSettings.editionLabel}
+            {[siteSettings.studioName, siteSettings.locationLabel, siteSettings.editionLabel]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
 
           <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-bold tracking-[-0.03em] text-[#131314] leading-[1.05]">
@@ -872,7 +874,9 @@ export function MonographHome({
                 Direct Mill-to-Site Stewardship
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#131314] leading-tight">
-                Milled for {siteSettings.locationLabel}. Built for generations.
+                {siteSettings.locationLabel
+                  ? `Milled for ${siteSettings.locationLabel}. Built for generations.`
+                  : 'Milled in Jamaica. Built for generations.'}
               </h2>
               <p className="text-sm text-[#5E6063] leading-relaxed">
                 Read the complete architectural monograph, inspect structural joinery drawings, track an active mill build, or enter the protected operations console.
