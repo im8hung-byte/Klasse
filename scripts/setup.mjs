@@ -71,6 +71,9 @@ for (const token of requiredBlueprintTokens) {
 }
 
 const postDeployOptionalKeys = new Set([
+  'ADMIN_EMAIL',
+  'ADMIN_PASSCODE',
+  'CONTACT_EMAIL',
   'APP_URL',
   'RESEND_API_KEY',
   'EMAIL_FROM',

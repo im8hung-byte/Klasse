@@ -767,7 +767,7 @@ export function StaffAuthGate({
 
               {isOneTimeLoginMode && !devSetupCode && (
                 <div className="mb-5 p-4 rounded-2xl bg-[#EFF1EE] border border-[#E3E5E2] text-xs text-[#5F6368] leading-relaxed">
-                  <strong className="text-[#131314]">Where is my one-time passcode?</strong> Open your Render.com Web Service <strong>Logs</strong> tab and look for <code className="font-mono text-[#131314]">[FIRST-RUN ONE-TIME SETUP LOGIN]</code>, or enter the <code className="font-mono text-[#131314]">SETUP_PASSCODE</code> environment variable you set during deploy.
+                  <strong className="text-[#131314]">Where is my one-time passcode?</strong> Open your Render.com Web Service <strong>Environment</strong> tab and copy the auto-generated <code className="font-mono text-[#131314]">SETUP_PASSCODE</code> value (or check <strong>Logs</strong> for <code className="font-mono text-[#131314]">[FIRST-RUN ONE-TIME SETUP LOGIN]</code> if it was not preset). Sign in with <code className="font-mono text-[#131314]">{setupLoginEmail || 'setup@initial.local'}</code>.
                 </div>
               )}
 

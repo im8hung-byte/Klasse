@@ -34,13 +34,9 @@ services:
         value: setup@initial.local
       - key: SETUP_PASSCODE
         generateValue: true
-      # Optional: set ADMIN_EMAIL + ADMIN_PASSCODE to skip the setup wizard entirely.
+      # Optional display name prefilled for the setup wizard / admin profile.
       - key: ADMIN_NAME
         value: "Delgado Dixon"
-      - key: ADMIN_EMAIL
-        sync: false
-      - key: ADMIN_PASSCODE
-        sync: false
       # Prefilled non-secret branding, mill, currency & region defaults (editable in Staff Console).
       - key: BRAND_NAME
         value: "Modular Timber Studio"
@@ -54,8 +50,6 @@ services:
         value: ""
       - key: HERO_HEADLINE
         value: "A house you can carry, bolt, and expand."
-      - key: CONTACT_EMAIL
-        sync: false
       - key: ORDER_PREFIX
         value: "JH"
       - key: CURRENCY_SYMBOL
@@ -72,12 +66,15 @@ services:
         value: "Kingston,St Andrew,St Thomas,Portland,St Mary,St Ann,Trelawny,St James,Hanover,Westmoreland,St Elizabeth,Manchester,Clarendon,St Catherine"
       - key: SEED_SAMPLE_DATA
         value: "false"
-      # Post-deploy optional vars (add later in Render Dashboard → Environment if needed;
-      # intentionally omitted here so Blueprint setup never asks for a URL or API keys before boot):
-      #   • APP_URL          (set after Render assigns your live *.onrender.com URL)
-      #   • RESEND_API_KEY   (optional; emails safely log to the SQL outbox when unset)
-      #   • EMAIL_FROM       (optional verified Resend sender address)
-      #   • GEMINI_API_KEY   (optional; only needed for AI Asset Studio image generation)
+      # Zero `sync: false` prompts remain — Blueprint deploys in one click!
+      # Configure your permanent admin email, password & contact email inside the app's
+      # First-Run Setup Wizard using SETUP_EMAIL + SETUP_PASSCODE (from Render → Environment).
+      # Optional post-deploy vars (add later in Render Dashboard → Environment if needed):
+      #   • ADMIN_EMAIL / ADMIN_PASSCODE  (optional headless admin override)
+      #   • CONTACT_EMAIL                 (optional; also editable inside Staff Console)
+      #   • APP_URL                       (set after Render assigns your live *.onrender.com URL)
+      #   • RESEND_API_KEY / EMAIL_FROM   (optional; emails log to SQL outbox when unset)
+      #   • GEMINI_API_KEY                (optional; only needed for AI Asset Studio)
 
 databases:
   - name: modular-cassette-postgres
