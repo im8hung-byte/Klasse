@@ -70,13 +70,22 @@ for (const token of requiredBlueprintTokens) {
   }
 }
 
-const missingInRender = exampleKeys.filter(
+const postDeployOptionalKeys = new Set([
+  'APP_URL',
+  'RESEND_API_KEY',
+  'EMAIL_FROM',
+  'GEMINI_API_KEY',
+]);
+const requiredInRender = exampleKeys.filter((key) => !postDeployOptionalKeys.has(key));
+const missingInRender = requiredInRender.filter(
   (key) => !renderYaml.includes(`key: ${key}`),
 );
 if (missingInRender.length > 0) {
   fail(`render.yaml is missing env var keys from .env.example: ${missingInRender.join(', ')}`);
 }
-log(`render.yaml Blueprint validated (all ${exampleKeys.length} keys synced).`);
+log(
+  `render.yaml Blueprint validated (${requiredInRender.length}/${requiredInRender.length} setup keys synced; ${postDeployOptionalKeys.size} post-deploy keys deferred).`,
+);
 
 if (isCheckOnly) {
   log('Non-mutating environment & Render Blueprint check passed.');

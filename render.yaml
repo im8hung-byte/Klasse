@@ -72,16 +72,12 @@ services:
         value: "Kingston,St Andrew,St Thomas,Portland,St Mary,St Ann,Trelawny,St James,Hanover,Westmoreland,St Elizabeth,Manchester,Clarendon,St Catherine"
       - key: SEED_SAMPLE_DATA
         value: "false"
-      # Optional outbound email (Resend.com; logs to SQL outbox when unset).
-      - key: RESEND_API_KEY
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
-      # Optional public URL & server-side integrations (never commit real secrets).
-      - key: APP_URL
-        sync: false
-      - key: GEMINI_API_KEY
-        sync: false
+      # Post-deploy optional vars (add later in Render Dashboard → Environment if needed;
+      # intentionally omitted here so Blueprint setup never asks for a URL or API keys before boot):
+      #   • APP_URL          (set after Render assigns your live *.onrender.com URL)
+      #   • RESEND_API_KEY   (optional; emails safely log to the SQL outbox when unset)
+      #   • EMAIL_FROM       (optional verified Resend sender address)
+      #   • GEMINI_API_KEY   (optional; only needed for AI Asset Studio image generation)
 
 databases:
   - name: modular-cassette-postgres
