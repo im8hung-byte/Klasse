@@ -8,8 +8,37 @@ import {
   evaluateHillsideSite,
   formatJmd,
   generateFloorplanDxf,
+  getInteriorPartitionSegments,
   resizeHouseBays,
+  validateBayResize,
+  validateBaySwap,
 } from './cassetteMath';
+import {
+  buildShareableConfigUrl,
+  decodeConfigFromShareParam,
+  encodeConfigToShareParam,
+  extractCfgParamFromHash,
+  PARCEL_PRESETS,
+} from './configShare';
+import {
+  filterProjectDossiers,
+  generateProjectDossierText,
+  PROJECT_DOSSIERS,
+} from './projectDossiers';
+import {
+  ARCHITECT_TEN_PLATES,
+  filterArchitectPlates,
+  filterWebsiteExamples,
+  generateBuilderReturnBriefText,
+  TEN_WEBSITE_EXAMPLES,
+} from './architectBrief';
+import { DEFAULT_SITE_SETTINGS } from './siteSettings';
+import {
+  buildCommandPaletteActions,
+  filterCommandActions,
+  parseHashToRoute,
+  routeToHash,
+} from './navigationIndex';
 import {
   advanceBatchStage,
   createSeedFactoryState,
@@ -163,3 +192,139 @@ test('factory work order creation, batch stage progression, restock, dispatch, a
   assert.match(manifest, /SHIPPING & DISPATCH MANIFEST/);
   assert.match(manifest, /Delgado Dixon/);
 });
+
+test('Vitra/USM modular rules block invalid spans and protect final ingress door', () => {
+  const linearRun = createInitialConfig('front', 'jackshill-live');
+  const blockedDepth = validateBayResize(linearRun.walls, 0, 1);
+  assert.equal(blockedDepth.allowed, false);
+  assert.equal(blockedDepth.ruleCode, 'OPEN_RUN_DEPTH');
+
+  const mini = createInitialConfig('mini', 'jackshill-live');
+  // Find the single door bay on Mini and verify removing the last door is blocked
+  const doorIdx = mini.walls.front.findIndex((b) => b === 'DR');
+  if (doorIdx >= 0) {
+    const blockedDoorRemoval = validateBaySwap(mini.walls, 'front', doorIdx, 'SO');
+    assert.equal(blockedDoorRemoval.allowed, false);
+    assert.equal(blockedDoorRemoval.ruleCode, 'REQUIRES_DOOR');
+  }
+
+  // Max width span (12 bays = 600 in) is blocked from expanding further
+  let stretched = createInitialConfig('base', 'jackshill-live').walls;
+  for (let i = 0; i < 6; i++) stretched = resizeHouseBays(stretched, 1, 0);
+  const blockedMax = validateBayResize(stretched, 1, 0);
+  assert.equal(blockedMax.allowed, false);
+  assert.equal(blockedMax.ruleCode, 'SPAN_MAX');
+});
+
+test('OMA project dossiers filter by category and generate complete architectural dossier exports', () => {
+  const repurpose = filterProjectDossiers('repurpose');
+  assert.equal(repurpose.length, 2);
+  assert.equal(filterProjectDossiers('all').length, PROJECT_DOSSIERS.length);
+
+  const baseDossier = PROJECT_DOSSIERS.find((d) => d.id === 'jh-01-base')!;
+  const txt = generateProjectDossierText(baseDossier, DEFAULT_SITE_SETTINGS);
+  assert.match(txt, /ARCHITECTURAL PROJECT DOSSIER/);
+  assert.match(txt, /DOSSIER 01 · BASE/);
+  assert.match(txt, /EXPLICIT EXCLUSIONS/);
+});
+
+test('Architect brief ships 10 plates, 10 real website benchmarks, working filters, and formal return export', () => {
+  assert.equal(ARCHITECT_TEN_PLATES.length, 10);
+  assert.equal(TEN_WEBSITE_EXAMPLES.length, 10);
+  assert.equal(filterArchitectPlates('hardware').length, 5);
+  assert.equal(filterArchitectPlates('exterior').length, 3);
+  assert.equal(filterArchitectPlates('interior-mill').length, 2);
+  assert.equal(filterWebsiteExamples('modular-systems').length, 3);
+
+  for (const plate of ARCHITECT_TEN_PLATES) {
+    assert.ok(plate.imageSrc.startsWith('/src/assets/images/'));
+    assert.ok(plate.nonNegotiableRule.length > 20);
+  }
+  for (const site of TEN_WEBSITE_EXAMPLES) {
+    assert.ok(site.url.startsWith('https://'));
+    assert.ok(site.jacksHillAdaptation.length > 20);
+  }
+
+  const briefTxt = generateBuilderReturnBriefText(DEFAULT_SITE_SETTINGS);
+  assert.match(briefTxt, /FORMAL BUILDER RETURN & ARCHITECT DESIGN BRIEF/);
+  assert.match(briefTxt, /GATE-01/);
+  assert.match(briefTxt, /PLATE 10 \/ 10/);
+  assert.match(briefTxt, /10\. Linear/);
+});
+
+test('Navigation hash routing and ⌘K quick-jump command palette filter accurately', () => {
+  assert.deepEqual(parseHashToRoute('#studio'), { portal: 'customer', customerPage: 'builder' });
+  assert.deepEqual(parseHashToRoute('#cassettes'), { portal: 'customer', customerPage: 'catalogue' });
+  assert.deepEqual(parseHashToRoute('#brief'), { portal: 'customer', customerPage: 'brief' });
+  assert.deepEqual(parseHashToRoute('#staff'), { portal: 'staff', customerPage: 'overview' });
+  assert.equal(routeToHash({ portal: 'customer', customerPage: 'builder' }), '#studio');
+  assert.equal(routeToHash({ portal: 'staff', customerPage: 'overview' }), '#staff');
+
+  const actions = buildCommandPaletteActions(true);
+  assert.ok(actions.length >= 18);
+  const glMatches = filterCommandActions(actions, 'GL');
+  assert.ok(glMatches.some((a) => a.id === 'cassette-GL'));
+  const baseMatches = filterCommandActions(actions, '40x30 base');
+  assert.ok(baseMatches.some((a) => a.id === 'preset-base'));
+});
+
+test('interior partition and wet-core layouts add grid-locked cassettes to BOM and DXF', () => {
+  const openCfg = createInitialConfig('base', 'locked-timber');
+  const openMetrics = computeHouseMetrics(openCfg);
+  assert.equal(openMetrics.interiorPartitionCount, 0);
+
+  const wetCoreCfg = { ...openCfg, interiorLayout: 'two-bedroom' as const };
+  const segs = getInteriorPartitionSegments('two-bedroom', 9, 7);
+  assert.ok(segs.length >= 2);
+
+  const wetMetrics = computeHouseMetrics(wetCoreCfg);
+  assert.ok(wetMetrics.interiorPartitionCount > 0);
+  assert.ok(wetMetrics.grandTotalJmd > openMetrics.grandTotalJmd);
+  assert.ok(wetMetrics.bomItems.some((item) => item.label.includes('Interior partition')));
+
+  const dxf = generateFloorplanDxf(wetCoreCfg, wetMetrics);
+  assert.match(dxf, /INTERIOR_PARTITIONS/);
+});
+
+test('shareable 3D config codec round-trips cleanly and rejects tampered strings', () => {
+  const cfg = {
+    ...createInitialConfig('hall', 'jackshill-live'),
+    interiorLayout: 'studio-wetcore' as const,
+    upperRow: false,
+    allowances: {
+      includeFoundation: true,
+      includeHaulage: true,
+      includeFastenersAndSealants: false,
+      includeGctTax: true,
+    },
+  };
+  const encoded = encodeConfigToShareParam(cfg);
+  const url = buildShareableConfigUrl(cfg, 'https://example.com/');
+  assert.match(url, /^https:\/\/example\.com\/#studio\?cfg=/);
+
+  const extracted = extractCfgParamFromHash(url.slice(url.indexOf('#')));
+  assert.equal(extracted, encoded);
+
+  const decoded = decodeConfigFromShareParam(extracted!);
+  assert.ok(decoded);
+  assert.equal(decoded.presetId, 'hall');
+  assert.equal(decoded.specSystem, 'jackshill-live');
+  assert.equal(decoded.interiorLayout, 'studio-wetcore');
+  assert.equal(decoded.upperRow, false);
+  assert.equal(decoded.allowances.includeGctTax, true);
+  assert.deepEqual(decoded.walls, cfg.walls);
+
+  // Tampered or malformed values safely return null
+  assert.equal(decodeConfigFromShareParam('not-valid-base64!!!'), null);
+  assert.equal(decodeConfigFromShareParam(''), null);
+
+  // Jamaican parcel presets sanity check
+  assert.equal(PARCEL_PRESETS.length, 6);
+  for (const parcel of PARCEL_PRESETS) {
+    assert.ok(parcel.elevationFt > 100);
+    assert.ok(parcel.coordinates.includes('N'));
+  }
+});
+
+
+

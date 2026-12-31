@@ -7,7 +7,13 @@ import {
   sanitizeSiteSettings,
   SiteSettings,
 } from '../src/lib/siteSettings.ts';
-import { hashPassword, isValidEmail, normalizeEmail } from './auth.ts';
+import { DEFAULT_JAMAICA_MATERIALS } from '../src/lib/jamaicaMarketPricing.ts';
+import {
+  generateOneTimeSetupCode,
+  hashPassword,
+  isValidEmail,
+  normalizeEmail,
+} from './auth.ts';
 
 export type SqlDialect = 'postgres' | 'sqlite';
 
@@ -261,6 +267,131 @@ export async function autoProvisionFromEnv(
   return current;
 }
 
+const SETUP_EMAIL_KEY = 'one_time_setup_email';
+const SETUP_HASH_KEY = 'one_time_setup_hash';
+const SETUP_USED_KEY = 'one_time_setup_used';
+
+export interface OneTimeSetupRecord {
+  available: boolean;
+  used: boolean;
+  email: string;
+  codeHash: string | null;
+}
+
+export async function getOneTimeSetupRecord(db: SqlAdapter): Promise<OneTimeSetupRecord> {
+  const [adminRow, rows] = await Promise.all([
+    db.get<{ cnt: number | string }>("SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'"),
+    db.query<{ key: string; value: string }>(
+      'SELECT key, value FROM factory_settings WHERE key IN (?, ?, ?)',
+      [SETUP_EMAIL_KEY, SETUP_HASH_KEY, SETUP_USED_KEY],
+    ),
+  ]);
+
+  const map: Record<string, string> = {};
+  for (const r of rows) map[r.key] = r.value;
+
+  const hasAdmin = Number(adminRow?.cnt ?? 0) > 0;
+  const used = hasAdmin || map[SETUP_USED_KEY] === 'true';
+  const email = map[SETUP_EMAIL_KEY] || 'setup@initial.local';
+  const codeHash = !used && map[SETUP_HASH_KEY] ? map[SETUP_HASH_KEY] : null;
+
+  return {
+    available: !used && Boolean(codeHash),
+    used,
+    email,
+    codeHash,
+  };
+}
+
+/**
+ * Ensures a cryptographic one-time setup login exists on fresh deployments when
+ * no permanent administrator has been provisioned yet.
+ */
+export async function ensureOneTimeSetupCredential(
+  db: SqlAdapter,
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ available: boolean; email: string; generatedCode: string | null }> {
+  const envAdminPass = env.ADMIN_PASSCODE?.trim() || '';
+  if (envAdminPass.length >= 8) {
+    return { available: false, email: '', generatedCode: null };
+  }
+
+  const existingAdmin = await db.get<{ cnt: number | string }>(
+    "SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'",
+  );
+  if (Number(existingAdmin?.cnt ?? 0) > 0) {
+    return { available: false, email: '', generatedCode: null };
+  }
+
+  const current = await getOneTimeSetupRecord(db);
+  if (current.used) {
+    return { available: false, email: current.email, generatedCode: null };
+  }
+
+  const setupEmail = normalizeEmail(env.SETUP_EMAIL?.trim() || current.email || 'setup@initial.local');
+  const envSetupCode = env.SETUP_PASSCODE?.trim() || '';
+
+  if (envSetupCode.length >= 8) {
+    const hash = hashPassword(envSetupCode);
+    await db.run(
+      `INSERT INTO factory_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SETUP_EMAIL_KEY, setupEmail],
+    );
+    await db.run(
+      `INSERT INTO factory_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SETUP_HASH_KEY, hash],
+    );
+    await db.run(
+      `INSERT INTO factory_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SETUP_USED_KEY, 'false'],
+    );
+    return { available: true, email: setupEmail, generatedCode: null };
+  }
+
+  // Generate a fresh one-time code if none exists yet, OR rotate on local dev boot
+  // so the server log / local preview always has an active verifiable code before setup is completed.
+  const isLocalDev = env.NODE_ENV !== 'production' && !env.DATABASE_URL;
+  if (!current.codeHash || isLocalDev) {
+    const freshCode = generateOneTimeSetupCode();
+    const hash = hashPassword(freshCode);
+    await db.run(
+      `INSERT INTO factory_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SETUP_EMAIL_KEY, setupEmail],
+    );
+    await db.run(
+      `INSERT INTO factory_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SETUP_HASH_KEY, hash],
+    );
+    await db.run(
+      `INSERT INTO factory_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SETUP_USED_KEY, 'false'],
+    );
+    return { available: true, email: setupEmail, generatedCode: freshCode };
+  }
+
+  return { available: true, email: setupEmail, generatedCode: null };
+}
+
+/**
+ * Permanently revokes the one-time setup credential and invalidates all setup sessions
+ * immediately after first-run variable configuration and admin creation complete.
+ */
+export async function burnOneTimeSetupCredential(db: SqlAdapter): Promise<void> {
+  await db.run(
+    `INSERT INTO factory_settings (key, value) VALUES (?, 'true')
+     ON CONFLICT(key) DO UPDATE SET value = 'true'`,
+    [SETUP_USED_KEY],
+  );
+  await db.run('DELETE FROM factory_settings WHERE key = ?', [SETUP_HASH_KEY]);
+  await db.run("DELETE FROM sessions WHERE role = 'setup'");
+}
+
 export async function initDatabaseSchema(
   db: SqlAdapter,
   options?: { seedSampleData?: boolean },
@@ -350,6 +481,58 @@ export async function initDatabaseSchema(
       body TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      email TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS email_outbox (
+      id TEXT PRIMARY KEY,
+      recipient TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      template TEXT NOT NULL,
+      status TEXT NOT NULL,
+      provider_id TEXT,
+      preview TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS order_attachments (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      data_url TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS jamaica_material_costs (
+      id TEXT PRIMARY KEY,
+      sku TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      cassette_usage TEXT NOT NULL,
+      unit TEXT NOT NULL,
+      qty_per_base_house REAL NOT NULL,
+      market_avg_jmd INTEGER NOT NULL,
+      current_purchase_jmd INTEGER NOT NULL,
+      current_overhead_jmd INTEGER NOT NULL,
+      current_supplier TEXT NOT NULL,
+      best_supplier TEXT NOT NULL,
+      best_supplier_parish TEXT NOT NULL,
+      best_purchase_jmd INTEGER NOT NULL,
+      best_overhead_jmd INTEGER NOT NULL,
+      best_supplier_moq TEXT NOT NULL,
+      lead_time_days INTEGER NOT NULL,
+      market_note TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Seed initial settings if empty
@@ -384,6 +567,44 @@ export async function initDatabaseSchema(
         `INSERT INTO inventory_items (id, name, unit, on_hand_qty, required_qty, reorder_threshold, bay)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         item,
+      );
+    }
+  }
+
+  // Always seed the Jamaican construction material market costing index if empty
+  const matCountRow = await db.get<{ cnt: number | string }>(
+    'SELECT COUNT(*) as cnt FROM jamaica_material_costs',
+  );
+  if (Number(matCountRow?.cnt ?? 0) === 0) {
+    for (const m of DEFAULT_JAMAICA_MATERIALS) {
+      await db.run(
+        `INSERT INTO jamaica_material_costs (
+          id, sku, name, category, cassette_usage, unit, qty_per_base_house,
+          market_avg_jmd, current_purchase_jmd, current_overhead_jmd, current_supplier,
+          best_supplier, best_supplier_parish, best_purchase_jmd, best_overhead_jmd,
+          best_supplier_moq, lead_time_days, market_note, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          m.id,
+          m.sku,
+          m.name,
+          m.category,
+          m.cassetteUsage,
+          m.unit,
+          m.qtyPerBaseHouse,
+          m.marketAvgJmd,
+          m.currentPurchaseJmd,
+          m.currentOverheadJmd,
+          m.currentSupplier,
+          m.bestSupplier,
+          m.bestSupplierParish,
+          m.bestPurchaseJmd,
+          m.bestOverheadJmd,
+          m.bestSupplierMoq,
+          m.leadTimeDays,
+          m.marketNote,
+          m.updatedAt,
+        ],
       );
     }
   }

@@ -1,4 +1,5 @@
 import { PIECE_CATALOGUE, PieceCode, PresetId } from './cassetteMath';
+import { CurrencyCode, getCurrencyDefinition } from './currency';
 
 export interface SiteSettings {
   brandName: string;
@@ -12,6 +13,8 @@ export interface SiteSettings {
   orderPrefix: string;
   currencySymbol: string;
   currencyCode: string;
+  /** Optional runtime display FX multiplier from canonical base JMD (never persisted as mutated JMD base prices). */
+  exchangeRateFromJmd?: number;
   taxLabel: string;
   taxRatePct: number;
   regionLabel: string;
@@ -40,9 +43,25 @@ export const DEFAULT_PRESET_REFERENCE_PRICES: Record<'mini' | 'front' | 'hall' |
   base: 2658660,
 };
 
+export const APP_NAME_BOLT = '⚡';
+
+export const DEFAULT_BRAND_NAME = `Modular Timber Studio ${APP_NAME_BOLT}`;
+export const DEFAULT_ASSOCIATE_STUDIO_NAME = `Jack’s Hill — Neueklasse Modular Cassette Studio ${APP_NAME_BOLT}`;
+
+/**
+ * Ensures any app or associated studio name ALWAYS ends with a single lightning bolt (⚡),
+ * stripping duplicate trailing bolts or extra whitespace so the global branding rule never breaks.
+ */
+export function ensureAppNameBolt(val: string, fallback: string = DEFAULT_BRAND_NAME): string {
+  const normalized = val.trim().replace(/\s+/g, ' ');
+  const stripped = normalized.replace(/(?:\s*⚡)+$/u, '').trim();
+  const base = stripped || fallback.replace(/(?:\s*⚡)+$/u, '').trim();
+  return `${base} ${APP_NAME_BOLT}`;
+}
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  brandName: 'Modular Timber Studio',
-  studioName: 'Timber Cassette Works',
+  brandName: DEFAULT_BRAND_NAME,
+  studioName: DEFAULT_ASSOCIATE_STUDIO_NAME,
   millName: 'Central Mill 01',
   locationLabel: 'Hillside & Regional Delivery',
   editionLabel: 'System Edition 2026',
@@ -165,9 +184,18 @@ export function sanitizeSiteSettings(
     regionsList = [defaultRegionCandidate, ...regionsList];
   }
 
+  const setupCompleted =
+    typeof src.setupCompleted === 'boolean' ? src.setupCompleted : base.setupCompleted;
+
+  const rawBrand = cleanText(src.brandName, base.brandName, 78);
+  const rawStudioCandidate =
+    !setupCompleted && typeof src.studioName === 'string' && src.studioName.trim() === 'Timber Cassette Works'
+      ? DEFAULT_ASSOCIATE_STUDIO_NAME
+      : cleanText(src.studioName, base.studioName, 78);
+
   return {
-    brandName: cleanText(src.brandName, base.brandName, 80),
-    studioName: cleanText(src.studioName, base.studioName, 80),
+    brandName: ensureAppNameBolt(rawBrand, DEFAULT_BRAND_NAME),
+    studioName: ensureAppNameBolt(rawStudioCandidate, DEFAULT_ASSOCIATE_STUDIO_NAME),
     millName: cleanText(src.millName, base.millName, 80),
     locationLabel: cleanText(src.locationLabel, base.locationLabel, 100),
     editionLabel: cleanText(src.editionLabel, base.editionLabel, 80),
@@ -184,17 +212,46 @@ export function sanitizeSiteSettings(
     regionsList,
     piecePrices,
     presetReferencePrices,
-    setupCompleted:
-      typeof src.setupCompleted === 'boolean' ? src.setupCompleted : base.setupCompleted,
+    setupCompleted,
   };
 }
 
 export function formatMoney(
   amount: number,
-  settings?: Pick<SiteSettings, 'currencySymbol'>,
+  settings?: Pick<SiteSettings, 'currencySymbol' | 'currencyCode' | 'exchangeRateFromJmd'>,
 ): string {
+  const code = (settings?.currencyCode || DEFAULT_SITE_SETTINGS.currencyCode).toUpperCase();
   const symbol = settings?.currencySymbol || DEFAULT_SITE_SETTINGS.currencySymbol;
-  return `${symbol}${Math.round(amount).toLocaleString('en-US')}`;
+  const rate =
+    typeof settings?.exchangeRateFromJmd === 'number' &&
+    Number.isFinite(settings.exchangeRateFromJmd) &&
+    settings.exchangeRateFromJmd > 0
+      ? settings.exchangeRateFromJmd
+      : 1;
+  const converted = amount * rate;
+  const isNegative = converted < 0;
+  const abs = Math.abs(converted);
+  const sign = isNegative ? '-' : '';
+  if (code !== 'JMD' && abs > 0 && abs < 50) {
+    return `${sign}${symbol}${abs.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
+  return `${sign}${symbol}${Math.round(abs).toLocaleString('en-US')}`;
+}
+
+export function withDisplayCurrency(
+  settings: SiteSettings,
+  currencyCode: CurrencyCode,
+): SiteSettings {
+  const def = getCurrencyDefinition(currencyCode);
+  return {
+    ...settings,
+    currencyCode: def.code,
+    currencySymbol: def.symbol,
+    exchangeRateFromJmd: def.rateFromJmd,
+  };
 }
 
 export function getEffectivePiecePrice(code: PieceCode, settings?: SiteSettings): number {

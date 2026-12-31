@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-export type UserRole = 'admin' | 'staff';
+export type UserRole = 'admin' | 'staff' | 'setup';
 
 export interface SafeUser {
   id: number;
@@ -9,6 +9,17 @@ export interface SafeUser {
   role: UserRole;
   title: string;
   createdAt: string;
+}
+
+const SETUP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateOneTimeSetupCode(): string {
+  const bytes = crypto.randomBytes(12);
+  let raw = '';
+  for (let i = 0; i < 12; i++) {
+    raw += SETUP_ALPHABET[bytes[i] % SETUP_ALPHABET.length];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
 }
 
 const SCRYPT_KEYLEN = 64;

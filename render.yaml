@@ -1,7 +1,8 @@
 # Render.com Blueprint — Modular Timber-Cassette Architecture & Mill Platform
-# Push this repository to GitHub, then choose "New + → Blueprint" on Render.com.
-# Render provisions both the Node.js web service and Managed PostgreSQL automatically
-# and redeploys on every push to the `main` branch.
+# One-click deploy: push to GitHub → Render Dashboard → "New +" → "Blueprint".
+# Render provisions both the Node.js web service and Managed PostgreSQL automatically,
+# runs `npm run build` + `npm run env:check`, generates a cryptographic one-time setup
+# password, verifies `/api/health`, and redeploys on every push to `main`.
 
 services:
   - type: web
@@ -10,25 +11,37 @@ services:
     plan: starter
     branch: main
     autoDeploy: true
-    buildCommand: npm install && npm run build
+    buildCommand: npm install && npm run env:check && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: NODE_ENV
         value: production
+      - key: PORT
+        value: "3000"
+      - key: DISABLE_HMR
+        value: "true"
       - key: DATABASE_URL
         fromDatabase:
           name: modular-cassette-postgres
           property: connectionString
-      # Optional: leave ADMIN_EMAIL / ADMIN_PASSCODE unset to use the interactive
-      # First-Run Setup Wizard in the browser on first visit.
-      # Set them here to auto-provision the Admin account & brand on first boot.
+      # Auto-generated cryptographic One-Time First-Login Setup Password.
+      # Log in once with SETUP_EMAIL + SETUP_PASSCODE (view in Render Env Vars)
+      # to launch the in-app setup wizard; it self-destructs once completed.
+      - key: SETUP_EMAIL
+        value: setup@initial.local
+      - key: SETUP_PASSCODE
+        generateValue: true
+      # Optional: set ADMIN_EMAIL + ADMIN_PASSCODE to skip the setup wizard entirely.
       - key: ADMIN_NAME
         sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSCODE
         sync: false
+      # Optional zero-touch branding, mill & currency defaults (editable in Staff Console).
       - key: BRAND_NAME
         sync: false
       - key: STUDIO_NAME
@@ -36,6 +49,14 @@ services:
       - key: MILL_NAME
         sync: false
       - key: LOCATION_LABEL
+        sync: false
+      - key: EDITION_LABEL
+        sync: false
+      - key: HERO_HEADLINE
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false
+      - key: ORDER_PREFIX
         sync: false
       - key: CURRENCY_SYMBOL
         sync: false
@@ -45,13 +66,25 @@ services:
         sync: false
       - key: TAX_RATE_PCT
         sync: false
-      - key: ORDER_PREFIX
+      - key: DEFAULT_REGION
+        sync: false
+      - key: REGIONS_LIST
         sync: false
       - key: SEED_SAMPLE_DATA
-        value: "true"
+        value: "false"
+      # Optional outbound email (Resend.com; logs to SQL outbox when unset).
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      # Optional public URL & server-side integrations (never commit real secrets).
+      - key: APP_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
 
 databases:
   - name: modular-cassette-postgres
-    plan: free
+    plan: basic-256mb
     databaseName: modular_cassette
     user: cassette_app

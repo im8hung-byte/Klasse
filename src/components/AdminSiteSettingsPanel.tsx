@@ -10,6 +10,9 @@ interface AdminSiteSettingsPanelProps {
 
 const PIECE_CODES: PieceCode[] = ['SO', 'GL', 'LV', 'DR', 'SV', 'UP', 'FL', 'RF'];
 
+const INPUT_CLASS =
+  'w-full px-3.5 py-2.5 text-xs rounded-2xl bg-[#F7F8F7] border border-[#E3E5E2] text-[#131314] focus:outline-none focus:bg-white focus:border-[#131314] transition-colors';
+
 export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPanelProps) {
   const [draft, setDraft] = useState<SiteSettings>(settings);
   const [regionsInput, setRegionsInput] = useState(settings.regionsList.join(', '));
@@ -74,16 +77,16 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="bg-white border border-[#E6E2D8] p-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 shadow-[0_12px_36px_-24px_rgba(19,19,20,0.08)]">
         <div>
-          <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#8D592C]">
+          <div className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8F5B30]">
             <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>ADMINISTRATOR SITE CONFIGURATION · SQL PERSISTED</span>
+            <span>Administrator Site Configuration · SQL Persisted</span>
           </div>
-          <h2 className="font-serif text-2xl font-medium text-[#141311] mt-1">
+          <h2 className="font-display text-2xl font-semibold text-[#131314] tracking-tight mt-1">
             Brand Identity, Currency &amp; Cassette Pricing
           </h2>
-          <p className="text-xs text-[#6B665E] mt-1">
+          <p className="text-xs text-[#5F6368] mt-1">
             Every change saves directly to your SQL database and immediately updates the public
             storefront, 3D Studio estimates, and requisition invoices.
           </p>
@@ -93,7 +96,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
           <button
             type="button"
             onClick={handleResetDefaults}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#DBD6CA] text-[#524E48] hover:border-[#141311] hover:text-[#141311] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             Reset Defaults
@@ -101,7 +104,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold bg-[#141311] text-[#FAF9F6] hover:bg-[#15372C] disabled:opacity-60 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] disabled:opacity-60 transition-colors cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
             {saving ? 'Saving...' : 'Save Configuration'}
@@ -112,7 +115,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
       {savedNotice && (
         <div
           role="status"
-          className="bg-[#EEF4F1] border border-[#B8CFC4] text-[#15372C] px-4 py-3 text-xs flex items-center gap-2"
+          className="bg-[#E7F4EC] border border-[#C3E2CF] text-[#1F6E43] rounded-2xl px-4 py-3 text-xs flex items-center gap-2"
         >
           <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{savedNotice}</span>
@@ -122,7 +125,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
       {error && (
         <p
           role="alert"
-          className="bg-[#FEF2F2] border border-[#FECACA] text-[#9A3412] px-4 py-3 text-xs"
+          className="bg-[#FCECEC] border border-[#F3C8C5] text-[#B3261E] rounded-2xl px-4 py-3 text-xs"
         >
           {error}
         </p>
@@ -131,37 +134,37 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left 6 cols: Brand & Regional Settings */}
         <div className="lg:col-span-6 space-y-6">
-          <div className="bg-white border border-[#E6E2D8] p-6 space-y-4">
-            <h3 className="font-serif text-lg font-medium text-[#141311] border-b border-[#EFECE4] pb-2">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+            <h3 className="font-display text-lg font-semibold text-[#131314] border-b border-[#E3E5E2] pb-3">
               Brand &amp; Mill Identity
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label htmlFor="cfg-brand-name" className="block font-mono text-[11px] text-[#6B665E] mb-1">
-                  Brand / Storefront Name
+                <label htmlFor="cfg-brand-name" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
+                  Brand / Storefront Name (always ends with ⚡)
                 </label>
                 <input
                   id="cfg-brand-name"
                   type="text"
                   value={draft.brandName}
                   onChange={(e) => setDraft((p) => ({ ...p, brandName: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-studio-name" className="block font-mono text-[11px] text-[#6B665E] mb-1">
-                  Studio / Fabricator Name
+                <label htmlFor="cfg-studio-name" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
+                  Associated Studio Name (always ends with ⚡)
                 </label>
                 <input
                   id="cfg-studio-name"
                   type="text"
                   value={draft.studioName}
                   onChange={(e) => setDraft((p) => ({ ...p, studioName: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-mill-name" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-mill-name" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Mill / Yard Name
                 </label>
                 <input
@@ -169,11 +172,11 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   type="text"
                   value={draft.millName}
                   onChange={(e) => setDraft((p) => ({ ...p, millName: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-location" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-location" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Location Label
                 </label>
                 <input
@@ -181,11 +184,11 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   type="text"
                   value={draft.locationLabel}
                   onChange={(e) => setDraft((p) => ({ ...p, locationLabel: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-edition" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-edition" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Edition Label
                 </label>
                 <input
@@ -193,11 +196,11 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   type="text"
                   value={draft.editionLabel}
                   onChange={(e) => setDraft((p) => ({ ...p, editionLabel: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-order-prefix" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-order-prefix" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Order Reference Prefix (2–6 chars)
                 </label>
                 <input
@@ -206,13 +209,13 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   maxLength={6}
                   value={draft.orderPrefix}
                   onChange={(e) => setDraft((p) => ({ ...p, orderPrefix: e.target.value.toUpperCase() }))}
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="cfg-contact-email" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+              <label htmlFor="cfg-contact-email" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                 Public Desk / Contact Email
               </label>
               <input
@@ -220,12 +223,12 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                 type="email"
                 value={draft.contactEmail}
                 onChange={(e) => setDraft((p) => ({ ...p, contactEmail: e.target.value }))}
-                className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                className={INPUT_CLASS}
               />
             </div>
 
             <div>
-              <label htmlFor="cfg-hero-headline" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+              <label htmlFor="cfg-hero-headline" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                 Storefront Hero Headline
               </label>
               <input
@@ -233,12 +236,12 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                 type="text"
                 value={draft.heroHeadline}
                 onChange={(e) => setDraft((p) => ({ ...p, heroHeadline: e.target.value }))}
-                className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                className={INPUT_CLASS}
               />
             </div>
 
             <div>
-              <label htmlFor="cfg-hero-sub" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+              <label htmlFor="cfg-hero-sub" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                 Storefront Hero Summary
               </label>
               <textarea
@@ -246,18 +249,18 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                 rows={3}
                 value={draft.heroSubheadline}
                 onChange={(e) => setDraft((p) => ({ ...p, heroSubheadline: e.target.value }))}
-                className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                className={INPUT_CLASS}
               />
             </div>
           </div>
 
-          <div className="bg-white border border-[#E6E2D8] p-6 space-y-4">
-            <h3 className="font-serif text-lg font-medium text-[#141311] border-b border-[#EFECE4] pb-2">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+            <h3 className="font-display text-lg font-semibold text-[#131314] border-b border-[#E3E5E2] pb-3">
               Currency, Tax &amp; Delivery Regions
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label htmlFor="cfg-curr-symbol" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-curr-symbol" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Currency Symbol
                 </label>
                 <input
@@ -266,11 +269,11 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   maxLength={6}
                   value={draft.currencySymbol}
                   onChange={(e) => setDraft((p) => ({ ...p, currencySymbol: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-curr-code" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-curr-code" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Currency Code
                 </label>
                 <input
@@ -279,11 +282,11 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   maxLength={8}
                   value={draft.currencyCode}
                   onChange={(e) => setDraft((p) => ({ ...p, currencyCode: e.target.value.toUpperCase() }))}
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-tax-label" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-tax-label" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Tax Label
                 </label>
                 <input
@@ -291,11 +294,11 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   type="text"
                   value={draft.taxLabel}
                   onChange={(e) => setDraft((p) => ({ ...p, taxLabel: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-tax-rate" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-tax-rate" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Tax Rate (%)
                 </label>
                 <input
@@ -306,14 +309,14 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   step="0.5"
                   value={draft.taxRatePct}
                   onChange={(e) => setDraft((p) => ({ ...p, taxRatePct: Number(e.target.value) || 0 }))}
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="cfg-region-label" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-region-label" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Region Field Label
                 </label>
                 <input
@@ -321,11 +324,11 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   type="text"
                   value={draft.regionLabel}
                   onChange={(e) => setDraft((p) => ({ ...p, regionLabel: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="cfg-default-region" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="cfg-default-region" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Default Region / Parish
                 </label>
                 <input
@@ -333,13 +336,13 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   type="text"
                   value={draft.defaultRegion}
                   onChange={(e) => setDraft((p) => ({ ...p, defaultRegion: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={INPUT_CLASS}
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="cfg-regions-list" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+              <label htmlFor="cfg-regions-list" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                 Available Delivery Regions (comma-separated)
               </label>
               <textarea
@@ -347,7 +350,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                 rows={2}
                 value={regionsInput}
                 onChange={(e) => setRegionsInput(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                className={INPUT_CLASS}
               />
             </div>
           </div>
@@ -355,8 +358,8 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
 
         {/* Right 6 cols: Cassette Unit Rates & Published Model Reference Rates */}
         <div className="lg:col-span-6 space-y-6">
-          <div className="bg-white border border-[#E6E2D8] p-6 space-y-4">
-            <h3 className="font-serif text-lg font-medium text-[#141311] border-b border-[#EFECE4] pb-2">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+            <h3 className="font-display text-lg font-semibold text-[#131314] border-b border-[#E3E5E2] pb-3">
               Cassette Unit Pricing ({draft.currencyCode})
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -366,7 +369,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                   <div key={code}>
                     <label
                       htmlFor={`cfg-price-${code}`}
-                      className="block font-mono text-[11px] text-[#6B665E] mb-1"
+                      className="block font-mono text-[11px] text-[#5F6368] mb-1.5"
                     >
                       {code} · {piece.name} ({draft.currencySymbol})
                     </label>
@@ -377,7 +380,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                       step={1}
                       value={draft.piecePrices[code]}
                       onChange={(e) => handlePiecePriceChange(code, e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#DBD6CA] tabular-nums"
+                      className={`${INPUT_CLASS} font-mono tabular-nums`}
                     />
                   </div>
                 );
@@ -385,8 +388,8 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
             </div>
           </div>
 
-          <div className="bg-white border border-[#E6E2D8] p-6 space-y-4">
-            <h3 className="font-serif text-lg font-medium text-[#141311] border-b border-[#EFECE4] pb-2">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+            <h3 className="font-display text-lg font-semibold text-[#131314] border-b border-[#E3E5E2] pb-3">
               Published Residence Edition Reference Rates ({draft.currencyCode})
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -401,7 +404,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                 <div key={key}>
                   <label
                     htmlFor={`cfg-preset-${key}`}
-                    className="block font-mono text-[11px] text-[#6B665E] mb-1"
+                    className="block font-mono text-[11px] text-[#5F6368] mb-1.5"
                   >
                     {label} ({draft.currencySymbol})
                   </label>
@@ -412,7 +415,7 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                     step={1}
                     value={draft.presetReferencePrices[key]}
                     onChange={(e) => handlePresetPriceChange(key, e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#DBD6CA] tabular-nums"
+                    className={`${INPUT_CLASS} font-mono tabular-nums`}
                   />
                 </div>
               ))}

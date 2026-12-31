@@ -36,23 +36,32 @@ This repository includes a production-ready `render.yaml` Blueprint that links a
 
 ---
 
-## 3. First-Run Configuration (Two Modes)
+## 3. First-Run Setup — One-Time Setup Login (Automated on First Login)
 
-### Mode A — Interactive First-Run Setup Wizard (Default)
-Leave `ADMIN_EMAIL` and `ADMIN_PASSCODE` blank during Render deployment:
-1. Open your live Render URL.
-2. Click **Run First-Time Setup →** in the top setup banner (or open **Staff**).
-3. Enter your **Brand Name**, **Studio / Mill Name**, **Currency & Tax Rate**, **Cassette Unit Prices**, optional **Clean Yard** toggle, and create your primary **Administrator** email & password.
-4. Your configuration is saved immediately to PostgreSQL, and you are signed into the Staff Administration Console.
+### Mode A — One-Time Setup Login & Automated Variable Wizard (Recommended Default)
+When deployed to Render (or run locally) with a fresh database and `ADMIN_EMAIL` / `ADMIN_PASSCODE` unset, the server automatically creates a **Single-Use Setup Login**:
 
-### Mode B — Zero-Touch Automated Setup (Environment Variables)
-In Render Dashboard → **Web Service → Environment**, set these optional variables before first boot (or edit `.env` locally):
+1. **Retrieve your One-Time Setup Credentials**:
+   - **On Render.com**: Open your Render Dashboard → Web Service → **Logs** and look for the `[FIRST-RUN ONE-TIME SETUP LOGIN]` block showing the setup email (`setup@initial.local`) and generated 12-character one-time passcode (`XXXX-XXXX-XXXX`).
+   - **Or Pre-Set Your Own One-Time Code**: Set `SETUP_EMAIL` and `SETUP_PASSCODE` in Render → **Environment** before deploying.
+   - **Locally (Development)**: The one-time credential is also surfaced inside the First-Run Setup login screen with a one-click **Auto-Fill** helper (automatically disabled in production).
+2. **Sign In Once**: Open your live site, click **First-Run Setup** (or **Staff**), and sign in with the one-time setup email & passcode.
+3. **Complete the Automated Variable Setup Wizard** (launches immediately on first login):
+   - **Step 1 — Brand & Site Identity**: Set Brand Name, Studio Name, Mill Name, Location, Edition Label, Contact Email, Order Reference Prefix, and Hero Headline.
+   - **Step 2 — Currency, Tax, Regions & Unit Pricing**: Configure Currency Symbol/Code, Tax Label & Rate, Delivery Regions, all 8 Cassette Unit Rates, and all 4 Reference Edition Rates.
+   - **Step 3 — Create Permanent Administrator**: Create your permanent Admin email & password (min 8 chars) and optionally clear sample yard data.
+4. **Automatic Permanent Burn**: Submitting Step 3 writes all variables to PostgreSQL, creates your permanent Administrator account, signs you directly into the Staff Operations Console, and **permanently revokes the one-time setup login** so it can never be reused.
+
+### Mode B — Zero-Touch Headless Provisioning (Environment Variables)
+Alternatively, set `ADMIN_EMAIL` and `ADMIN_PASSCODE` (plus any brand/pricing variables) in Render Dashboard → **Web Service → Environment** before first boot to bypass the wizard completely:
 
 | Variable | Example | Purpose |
 | --- | --- | --- |
-| `ADMIN_NAME` | `Alex Morgan` | Primary administrator display name |
-| `ADMIN_EMAIL` | `admin@yourdomain.com` | Primary administrator login email |
-| `ADMIN_PASSCODE` | *(8+ character secret)* | Automatically hashes & creates the admin account on boot |
+| `SETUP_EMAIL` | `setup@initial.local` | Optional custom email for the one-time setup login |
+| `SETUP_PASSCODE` | *(custom one-time secret)* | Optional custom one-time passcode (auto-generated if blank) |
+| `ADMIN_NAME` | `Alex Morgan` | Primary administrator display name (headless mode) |
+| `ADMIN_EMAIL` | `admin@yourdomain.com` | Primary administrator login email (headless mode) |
+| `ADMIN_PASSCODE` | *(8+ character secret)* | Automatically creates permanent admin on boot (headless mode) |
 | `BRAND_NAME` | `Timber Ridge Modular` | Storefront & header brand name |
 | `STUDIO_NAME` | `Ridge Timber Works` | Architectural studio & monograph imprint |
 | `MILL_NAME` | `Main Fabrication Mill 01` | Factory floor & dispatch label |

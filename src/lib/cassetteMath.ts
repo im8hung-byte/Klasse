@@ -7,6 +7,15 @@ export type SpecSystemId = 'locked-timber' | 'jackshill-live';
 
 export type WallBayType = 'SO' | 'GL' | 'LV' | 'DR' | 'SV';
 
+/** Strictly level 50 × 26 × 3.5" upper clerestory cassette variants (never changes size). */
+export type UpperBayType = 'UG' | 'UL' | 'US';
+
+/** Modular 50" roof cassette variants (RF family — never changes size). */
+export type RoofBayType = 'ZN' | 'SK' | 'IN';
+
+/** Modular 50" floor cassette variants (FL family — never changes size). */
+export type FloorBayType = 'PL' | 'CD' | 'CN';
+
 export type PieceCode = WallBayType | 'UP' | 'FL' | 'RF';
 
 export type FloorType = 'slab' | 'block-curb' | 'ply-cassettes';
@@ -18,6 +27,23 @@ export type WallSide = 'front' | 'right' | 'rear' | 'left';
 export type SunPresetId = 'morning' | 'midday' | 'golden' | 'dusk';
 
 export type SitePlacementMode = 'hillside' | 'deck' | 'fence';
+
+export type InteriorPartitionLayout =
+  | 'open'
+  | 'studio-wetcore'
+  | 'two-bedroom'
+  | 'architect-office';
+
+export interface InteriorPartitionSegment {
+  id: string;
+  axis: 'x' | 'z';
+  /** Grid line index measured from left (-X) for axis='z' or rear (-Z) for axis='x'. */
+  lineIndex: number;
+  startBay: number;
+  endBay: number;
+  bayTypes: WallBayType[];
+  label: string;
+}
 
 export interface PieceSpec {
   code: PieceCode;
@@ -83,6 +109,7 @@ export interface HouseMetrics {
   depthSpanFt: number;
   footprintSqFt: number;
   wallBayCount: number;
+  interiorPartitionCount: number;
   upperCassetteCount: number;
   floorCassetteCount: number;
   roofCassetteCount: number;
@@ -160,7 +187,7 @@ export const PIECE_CATALOGUE: Record<PieceCode, PieceSpec> = {
     heightInLive: 98,
     depthIn: 3.5,
     weightLbs: 96,
-    rValue: 'R-26 cavity ready',
+    rValue: 'R-13 batt / R-19 foam',
     specLine: 'Smooth cedar plywood compression-fit in routed 2×4 groove; zero face bolts',
     description:
       'Oiled cedar plywood compression-fit into four routed 2×4 perimeter members. Concealed edge bolts only; zero face fasteners.',
@@ -296,6 +323,36 @@ export const PIECE_CATALOGUE: Record<PieceCode, PieceSpec> = {
 };
 
 export const WALL_BAY_CYCLE: WallBayType[] = ['SO', 'GL', 'LV', 'DR', 'SV'];
+export const UPPER_BAY_CYCLE: UpperBayType[] = ['UG', 'UL', 'US'];
+export const ROOF_BAY_CYCLE: RoofBayType[] = ['ZN', 'SK', 'IN'];
+export const FLOOR_BAY_CYCLE: FloorBayType[] = ['PL', 'CD', 'CN'];
+
+export const UPPER_VARIANT_META: Record<
+  UpperBayType,
+  { code: UpperBayType; name: string; shortLabel: string; upchargeJmd: number }
+> = {
+  UG: { code: 'UG', name: 'Glazed Clerestory (50×26")', shortLabel: 'Glass', upchargeJmd: 0 },
+  UL: { code: 'UL', name: 'Cedar Louver Clerestory (50×26")', shortLabel: 'Louver', upchargeJmd: 3200 },
+  US: { code: 'US', name: 'Solid Cedar Clerestory (50×26")', shortLabel: 'Solid', upchargeJmd: 0 },
+};
+
+export const ROOF_VARIANT_META: Record<
+  RoofBayType,
+  { code: RoofBayType; name: string; shortLabel: string; upchargeJmd: number }
+> = {
+  ZN: { code: 'ZN', name: 'Corrugated Zinc Roof Cassette', shortLabel: 'Zinc', upchargeJmd: 0 },
+  SK: { code: 'SK', name: 'Daylight Skylight Roof Cassette', shortLabel: 'Skylight', upchargeJmd: 8500 },
+  IN: { code: 'IN', name: 'Insulated Cedar Soffit Roof Cassette', shortLabel: 'Insulated', upchargeJmd: 5200 },
+};
+
+export const FLOOR_VARIANT_META: Record<
+  FloorBayType,
+  { code: FloorBayType; name: string; shortLabel: string; upchargeJmd: number }
+> = {
+  PL: { code: 'PL', name: 'Structural CDX Ply Floor Cassette', shortLabel: 'Ply Deck', upchargeJmd: 0 },
+  CD: { code: 'CD', name: 'Oiled Cedar Slatted Floor Cassette', shortLabel: 'Cedar Deck', upchargeJmd: 4400 },
+  CN: { code: 'CN', name: 'Honed Concrete Inlay Floor Cassette', shortLabel: 'Honed Curb', upchargeJmd: 6200 },
+};
 
 export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
   'one-piece': {
@@ -408,7 +465,7 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
     referenceLiveNote:
       'Listed at J$2,658,660 (6 front uppers) on Home/Shop; J$2,825,775 (perimeter uppers) on Showroom.',
     walls: {
-      front: ['SO', 'LV', 'GL', 'GL', 'DR', 'GL', 'GL', 'LV', 'SO'],
+      front: ['SO', 'SO', 'SO', 'GL', 'DR', 'GL', 'LV', 'LV', 'LV'],
       right: ['SO', 'LV', 'SO', 'GL', 'LV', 'SO', 'SO'],
       rear: ['SO', 'SO', 'SV', 'SV', 'DR', 'SV', 'SV', 'SO', 'SO'],
       left: ['SO', 'LV', 'GL', 'SO', 'LV', 'SO', 'SO'],
@@ -444,10 +501,150 @@ export interface ConfigState {
   specSystem: SpecSystemId;
   presetId: PresetId;
   walls: Record<WallSide, WallBayType[]>;
+  /** Per-bay hot-swappable upper clerestory cassettes (50 × 26 × 3.5" invariant). */
+  upperWalls?: Record<WallSide, UpperBayType[]>;
+  /** Per-column hot-swappable modular 50" roof cassettes (RF family). */
+  roofBays?: RoofBayType[];
+  /** Per-column hot-swappable modular 50" floor cassettes (FL family). */
+  floorBays?: FloorBayType[];
   floorType: FloorType;
   upperRow: boolean;
   roofOn: boolean;
+  interiorLayout?: InteriorPartitionLayout;
   allowances: SiteAllowances;
+}
+
+export const INTERIOR_LAYOUT_OPTIONS: {
+  id: InteriorPartitionLayout;
+  label: string;
+  summary: string;
+}[] = [
+  {
+    id: 'open',
+    label: 'Open Plan',
+    summary: 'Clear-span interior volume with zero interior partitions',
+  },
+  {
+    id: 'studio-wetcore',
+    label: 'Studio + Wet Core',
+    summary: 'Rear SV plumbing & bath enclosure with inset DR passage',
+  },
+  {
+    id: 'two-bedroom',
+    label: '2-Bedroom Split',
+    summary: 'Acoustic cedar bedroom spine + rear SV bath wet-core',
+  },
+  {
+    id: 'architect-office',
+    label: 'Studio + Office',
+    summary: 'Dedicated drafting room partition + rear SV kitchenette core',
+  },
+];
+
+/**
+ * Generates grid-locked 50-inch interior partition & wet-core runs inside an
+ * enclosed pavilion without ever modifying the exterior cassette envelope.
+ */
+export function getInteriorPartitionSegments(
+  layout: InteriorPartitionLayout | undefined,
+  baysX: number,
+  baysZ: number,
+): InteriorPartitionSegment[] {
+  if (!layout || layout === 'open' || baysZ < 2 || baysX < 3) {
+    return [];
+  }
+
+  const segments: InteriorPartitionSegment[] = [];
+
+  if (layout === 'studio-wetcore') {
+    const coreWidth = Math.min(2, Math.max(1, baysX - 2));
+    const coreDepth = Math.min(2, baysZ - 1);
+    segments.push({
+      id: 'wetcore-front',
+      axis: 'x',
+      lineIndex: coreDepth,
+      startBay: 0,
+      endBay: coreWidth,
+      bayTypes: coreWidth === 2 ? ['SV', 'DR'] : ['DR'],
+      label: 'Bath & Kitchen Wet-Core Front',
+    });
+    segments.push({
+      id: 'wetcore-side',
+      axis: 'z',
+      lineIndex: coreWidth,
+      startBay: 0,
+      endBay: coreDepth,
+      bayTypes: Array.from({ length: coreDepth }, () => 'SV' as WallBayType),
+      label: 'Wet-Core Service Chase',
+    });
+    return segments;
+  }
+
+  if (layout === 'two-bedroom') {
+    const splitX = Math.max(2, Math.floor(baysX / 2));
+    const rearDepth = Math.max(1, Math.min(Math.floor(baysZ / 2), baysZ - 1));
+    segments.push({
+      id: 'bed-spine-z',
+      axis: 'z',
+      lineIndex: splitX,
+      startBay: 0,
+      endBay: Math.max(1, baysZ - 1),
+      bayTypes: Array.from({ length: Math.max(1, baysZ - 1) }, (_, idx) =>
+        idx === Math.max(1, baysZ - 1) - 1 ? 'DR' : 'SO',
+      ),
+      label: 'Primary Bedroom Cedar Spine',
+    });
+    segments.push({
+      id: 'bed-cross-x',
+      axis: 'x',
+      lineIndex: rearDepth,
+      startBay: 0,
+      endBay: splitX,
+      bayTypes: Array.from({ length: splitX }, (_, idx) =>
+        idx === splitX - 1 ? 'DR' : idx === 0 ? 'SV' : 'SO',
+      ),
+      label: 'Rear Suite & Bath Wet-Core',
+    });
+    if (baysX - splitX >= 2 && baysZ >= 4) {
+      segments.push({
+        id: 'guest-bath-x',
+        axis: 'x',
+        lineIndex: rearDepth,
+        startBay: splitX,
+        endBay: Math.min(baysX, splitX + 2),
+        bayTypes: ['SV', 'DR'].slice(0, Math.min(2, baysX - splitX)) as WallBayType[],
+        label: 'Secondary Wet-Core Chase',
+      });
+    }
+    return segments;
+  }
+
+  // architect-office
+  const studioSplit = Math.max(2, Math.min(baysX - 1, Math.ceil(baysX * 0.6)));
+  const officeDepth = Math.max(1, baysZ - 1);
+  segments.push({
+    id: 'office-divider-z',
+    axis: 'z',
+    lineIndex: studioSplit,
+    startBay: 0,
+    endBay: officeDepth,
+    bayTypes: Array.from({ length: officeDepth }, (_, idx) =>
+      idx === officeDepth - 1 ? 'DR' : idx === 0 ? 'GL' : 'SO',
+    ),
+    label: 'Acoustic Drafting Studio Partition',
+  });
+  segments.push({
+    id: 'office-wetcore-x',
+    axis: 'x',
+    lineIndex: 1,
+    startBay: studioSplit,
+    endBay: baysX,
+    bayTypes: Array.from({ length: baysX - studioSplit }, (_, idx) =>
+      idx === 0 ? 'SV' : 'SO',
+    ),
+    label: 'Kitchenette & Utility Chase',
+  });
+  return segments;
 }
 
 export function clonePresetWalls(presetId: PresetId): Record<WallSide, WallBayType[]> {
@@ -460,21 +657,66 @@ export function clonePresetWalls(presetId: PresetId): Record<WallSide, WallBayTy
   };
 }
 
+export function createDefaultUpperWalls(
+  walls: Record<WallSide, WallBayType[]>,
+): Record<WallSide, UpperBayType[]> {
+  return {
+    front: walls.front.map(() => 'UG'),
+    right: walls.right.map(() => 'UG'),
+    rear: walls.rear.map(() => 'UG'),
+    left: walls.left.map(() => 'UG'),
+  };
+}
+
+export function normalizeUpperWalls(
+  walls: Record<WallSide, WallBayType[]>,
+  upperWalls?: Record<WallSide, UpperBayType[]>,
+): Record<WallSide, UpperBayType[]> {
+  const syncSide = (side: WallSide): UpperBayType[] => {
+    const targetLen = walls[side].length;
+    const existing = upperWalls?.[side] ?? [];
+    return Array.from({ length: targetLen }, (_, idx) => existing[idx] ?? 'UG');
+  };
+  return {
+    front: syncSide('front'),
+    right: syncSide('right'),
+    rear: syncSide('rear'),
+    left: syncSide('left'),
+  };
+}
+
+export function normalizeRoofBays(baysX: number, roofBays?: RoofBayType[]): RoofBayType[] {
+  const len = Math.max(1, baysX);
+  const existing = roofBays ?? [];
+  return Array.from({ length: len }, (_, idx) => existing[idx] ?? 'ZN');
+}
+
+export function normalizeFloorBays(baysX: number, floorBays?: FloorBayType[]): FloorBayType[] {
+  const len = Math.max(1, baysX);
+  const existing = floorBays ?? [];
+  return Array.from({ length: len }, (_, idx) => existing[idx] ?? 'PL');
+}
+
 export function createInitialConfig(
   presetId: PresetId = 'base',
   specSystem: SpecSystemId = 'locked-timber',
 ): ConfigState {
   const preset = HOUSE_PRESETS[presetId];
+  const walls = clonePresetWalls(presetId);
   return {
     specSystem,
     presetId,
-    walls: clonePresetWalls(presetId),
+    walls,
+    upperWalls: createDefaultUpperWalls(walls),
+    roofBays: normalizeRoofBays(walls.front.length),
+    floorBays: normalizeFloorBays(walls.front.length),
     floorType:
       specSystem === 'locked-timber' && presetId === 'square-40'
         ? 'block-curb'
         : preset.defaultFloor,
     upperRow: preset.defaultUpperRow,
     roofOn: preset.defaultRoof,
+    interiorLayout: 'open',
     allowances: {
       includeFoundation: false,
       includeHaulage: false,
@@ -487,6 +729,21 @@ export function createInitialConfig(
 export function cycleWallBay(current: WallBayType): WallBayType {
   const idx = WALL_BAY_CYCLE.indexOf(current);
   return WALL_BAY_CYCLE[(idx + 1) % WALL_BAY_CYCLE.length];
+}
+
+export function cycleUpperBay(current: UpperBayType): UpperBayType {
+  const idx = UPPER_BAY_CYCLE.indexOf(current);
+  return UPPER_BAY_CYCLE[(idx + 1) % UPPER_BAY_CYCLE.length];
+}
+
+export function cycleRoofBay(current: RoofBayType): RoofBayType {
+  const idx = ROOF_BAY_CYCLE.indexOf(current);
+  return ROOF_BAY_CYCLE[(idx + 1) % ROOF_BAY_CYCLE.length];
+}
+
+export function cycleFloorBay(current: FloorBayType): FloorBayType {
+  const idx = FLOOR_BAY_CYCLE.indexOf(current);
+  return FLOOR_BAY_CYCLE[(idx + 1) % FLOOR_BAY_CYCLE.length];
 }
 
 /**
@@ -533,6 +790,111 @@ export function resizeHouseBays(
     right: nextRight,
     rear: nextRear,
     left: nextLeft,
+  };
+}
+
+export interface ModularRuleResult {
+  allowed: boolean;
+  ruleCode: 'OK' | 'SPAN_MIN' | 'SPAN_MAX' | 'OPEN_RUN_DEPTH' | 'REQUIRES_DOOR';
+  message: string;
+}
+
+/**
+ * Vitra / USM-inspired structural guardrail: locks dynamic scaling strictly
+ * to the 50-inch cassette grid and blocks invalid spans before state mutates.
+ */
+export function validateBayResize(
+  walls: Record<WallSide, WallBayType[]>,
+  deltaX: number,
+  deltaZ: number,
+): ModularRuleResult {
+  const isEnclosed = walls.right.length > 0 && walls.left.length > 0;
+  const curX = walls.front.length;
+  const curZ = walls.right.length;
+  const minX = isEnclosed ? 2 : 1;
+  const maxX = 12; // 600 in = 50 ft max timber diaphragm span
+  const minZ = 2;
+  const maxZ = 10; // 500 in = 41.7 ft max mono-slope rafter span
+
+  if (deltaZ !== 0 && !isEnclosed) {
+    return {
+      allowed: false,
+      ruleCode: 'OPEN_RUN_DEPTH',
+      message: 'Linear runs have zero return walls. Switch to Mini, Hall, or Base to scale depth.',
+    };
+  }
+  if (deltaX > 0 && curX >= maxX) {
+    return {
+      allowed: false,
+      ruleCode: 'SPAN_MAX',
+      message: `Blocked: ${maxX} bays (${maxX * BAY_WIDTH_IN} in / 50 ft) is the maximum single-diaphragm width.`,
+    };
+  }
+  if (deltaX < 0 && curX <= minX) {
+    return {
+      allowed: false,
+      ruleCode: 'SPAN_MIN',
+      message: `Blocked: Minimum structural width is ${minX} × 50" bay${minX > 1 ? 's' : ''}.`,
+    };
+  }
+  if (isEnclosed && deltaZ > 0 && curZ >= maxZ) {
+    return {
+      allowed: false,
+      ruleCode: 'SPAN_MAX',
+      message: `Blocked: ${maxZ} depth bays (${maxZ * BAY_WIDTH_IN} in) is the maximum mono-slope zinc rafter span.`,
+    };
+  }
+  if (isEnclosed && deltaZ < 0 && curZ <= minZ) {
+    return {
+      allowed: false,
+      ruleCode: 'SPAN_MIN',
+      message: `Blocked: Enclosed pavilions require at least ${minZ} depth bays (100 in) for lateral stability.`,
+    };
+  }
+
+  const nextX = curX + deltaX;
+  const nextZ = isEnclosed ? curZ + deltaZ : 0;
+  return {
+    allowed: true,
+    ruleCode: 'OK',
+    message: `Grid locked: ${nextX}×${nextZ || 1} bays (${nextX * BAY_WIDTH_IN}" span on 50" chassis).`,
+  };
+}
+
+/**
+ * Enforces modular frame compatibility and ensures enclosed pavilions always
+ * retain at least one ingress Door (DR) cassette.
+ */
+export function validateBaySwap(
+  walls: Record<WallSide, WallBayType[]>,
+  side: WallSide,
+  index: number,
+  nextType: WallBayType,
+): ModularRuleResult {
+  const isEnclosed = walls.right.length > 0 && walls.left.length > 0;
+  const currentType = walls[side]?.[index];
+  if (!currentType) {
+    return {
+      allowed: false,
+      ruleCode: 'SPAN_MIN',
+      message: 'Selected bay index is outside the active 50-inch wall grid.',
+    };
+  }
+  if (isEnclosed && currentType === 'DR' && nextType !== 'DR') {
+    const allBays = [...walls.front, ...walls.right, ...walls.rear, ...walls.left];
+    const doorCount = allBays.filter((b) => b === 'DR').length;
+    if (doorCount <= 1) {
+      return {
+        allowed: false,
+        ruleCode: 'REQUIRES_DOOR',
+        message: 'Blocked: Enclosed residences must keep at least one 50×98" Door (DR) bay. Place a new DR bay first.',
+      };
+    }
+  }
+  return {
+    allowed: true,
+    ruleCode: 'OK',
+    message: `${side.toUpperCase()} Bay ${index + 1} locked to ${nextType} (50" modular chassis).`,
   };
 }
 
@@ -602,8 +964,36 @@ export function computeHouseMetrics(
       : baysX * 2
     : 0;
 
+  const interiorSegments = getInteriorPartitionSegments(
+    config.interiorLayout,
+    baysX,
+    baysZ,
+  );
+  const interiorCounts: Record<WallBayType, number> = {
+    SO: 0,
+    GL: 0,
+    LV: 0,
+    DR: 0,
+    SV: 0,
+  };
+  let interiorPartitionCount = 0;
+  let interiorPartitionSubtotalJmd = 0;
+  let interiorWeightLbs = 0;
+  for (const seg of interiorSegments) {
+    for (const bayType of seg.bayTypes) {
+      interiorCounts[bayType] += 1;
+      interiorPartitionCount += 1;
+      interiorPartitionSubtotalJmd += getPrice(bayType);
+      interiorWeightLbs += PIECE_CATALOGUE[bayType].weightLbs;
+    }
+  }
+
   const totalCassettes =
-    wallBayCount + upperCassetteCount + floorCassetteCount + roofCassetteCount;
+    wallBayCount +
+    interiorPartitionCount +
+    upperCassetteCount +
+    floorCassetteCount +
+    roofCassetteCount;
 
   const cornerTubeCount =
     config.specSystem === 'jackshill-live' && !preset.isOpenRun && baysZ > 0 ? 4 : 0;
@@ -624,35 +1014,74 @@ export function computeHouseMetrics(
     }
   });
 
+  if (interiorPartitionCount > 0) {
+    bomItems.push({
+      label: `Interior partition & wet-core cassettes (${interiorCounts.SV} SV · ${interiorCounts.DR} DR · ${interiorCounts.SO + interiorCounts.GL} Wall)`,
+      quantity: interiorPartitionCount,
+      unitPriceJmd: Math.round(interiorPartitionSubtotalJmd / interiorPartitionCount),
+      subtotalJmd: interiorPartitionSubtotalJmd,
+      category: 'wall',
+    });
+  }
+
   if (upperCassetteCount > 0) {
     const upPrice = getPrice('UP');
+    const normUppers = normalizeUpperWalls(config.walls, config.upperWalls);
+    const allUpperBays = [...normUppers.front, ...normUppers.right, ...normUppers.rear, ...normUppers.left];
+    const louverUpperCount = allUpperBays.filter((u) => u === 'UL').length;
+    const upperUpcharge = Math.min(louverUpperCount, upperCassetteCount) * UPPER_VARIANT_META.UL.upchargeJmd;
+    const upperTotal = upperCassetteCount * upPrice + upperUpcharge;
     bomItems.push({
-      label: 'Upper clerestory (50 × 26 in)',
+      label:
+        louverUpperCount > 0
+          ? `Upper clerestory (50 × 26 in · ${louverUpperCount} louver)`
+          : 'Upper clerestory (50 × 26 in)',
       quantity: upperCassetteCount,
-      unitPriceJmd: upPrice,
-      subtotalJmd: upperCassetteCount * upPrice,
+      unitPriceJmd: Math.round(upperTotal / upperCassetteCount),
+      subtotalJmd: upperTotal,
       category: 'upper',
     });
   }
 
   if (floorCassetteCount > 0) {
     const flPrice = getPrice('FL');
+    const normFloors = normalizeFloorBays(baysX, config.floorBays);
+    const floorRows = baysZ > 0 ? Math.max(1, Math.ceil(baysZ / 2)) : 1;
+    const floorUpcharge = normFloors.reduce(
+      (sum, f) => sum + FLOOR_VARIANT_META[f].upchargeJmd * floorRows,
+      0,
+    );
+    const floorTotal = floorCassetteCount * flPrice + floorUpcharge;
     bomItems.push({
-      label: 'Floor cassette, ply',
+      label:
+        floorUpcharge > 0
+          ? 'Floor cassette, modular 50" (custom finish)'
+          : 'Floor cassette, ply',
       quantity: floorCassetteCount,
-      unitPriceJmd: flPrice,
-      subtotalJmd: floorCassetteCount * flPrice,
+      unitPriceJmd: Math.round(floorTotal / floorCassetteCount),
+      subtotalJmd: floorTotal,
       category: 'floor',
     });
   }
 
   if (roofCassetteCount > 0) {
     const rfPrice = getPrice('RF');
+    const normRoofs = normalizeRoofBays(baysX, config.roofBays);
+    const depthMult = baysZ > 0 ? baysZ : 2;
+    const roofUpcharge = normRoofs.reduce(
+      (sum, r) => sum + ROOF_VARIANT_META[r].upchargeJmd * depthMult,
+      0,
+    );
+    const roofTotal = roofCassetteCount * rfPrice + roofUpcharge;
+    const skylightCols = normRoofs.filter((r) => r === 'SK').length;
     bomItems.push({
-      label: 'Roof cassette, corrugated zinc',
+      label:
+        skylightCols > 0
+          ? `Roof cassette, modular 50" (${skylightCols} skylight bay${skylightCols > 1 ? 's' : ''})`
+          : 'Roof cassette, corrugated zinc',
       quantity: roofCassetteCount,
-      unitPriceJmd: rfPrice,
-      subtotalJmd: roofCassetteCount * rfPrice,
+      unitPriceJmd: Math.round(roofTotal / roofCassetteCount),
+      subtotalJmd: roofTotal,
       category: 'roof',
     });
   }
@@ -752,15 +1181,22 @@ export function computeHouseMetrics(
     countsByWallType.SV * PIECE_CATALOGUE.SV.weightLbs +
     upperCassetteCount * PIECE_CATALOGUE.UP.weightLbs +
     floorCassetteCount * PIECE_CATALOGUE.FL.weightLbs +
-    roofCassetteCount * PIECE_CATALOGUE.RF.weightLbs;
+    roofCassetteCount * PIECE_CATALOGUE.RF.weightLbs +
+    interiorWeightLbs;
 
   const materialsSummary = {
-    plywoodSheets: solidAndService + floorCassetteCount + Math.ceil(upperCassetteCount * 0.35),
+    plywoodSheets:
+      solidAndService +
+      interiorCounts.SO +
+      interiorCounts.SV +
+      floorCassetteCount +
+      Math.ceil(upperCassetteCount * 0.35),
     timberSticks2x4x16: Math.ceil(totalCassettes * 1.45),
     edgeBolts: totalCassettes * 4,
     zincSheets: roofCassetteCount,
-    glazedOpenings: countsByWallType.GL + (config.upperRow ? upperCassetteCount : 0),
-    hinges: countsByWallType.DR * 3,
+    glazedOpenings:
+      countsByWallType.GL + interiorCounts.GL + (config.upperRow ? upperCassetteCount : 0),
+    hinges: (countsByWallType.DR + interiorCounts.DR) * 3,
     estimatedShopDays: Math.max(1, Math.ceil(totalCassettes / 4)),
     totalWeightLbs,
   };
@@ -778,6 +1214,7 @@ export function computeHouseMetrics(
     depthSpanFt,
     footprintSqFt,
     wallBayCount,
+    interiorPartitionCount,
     upperCassetteCount,
     floorCassetteCount,
     roofCassetteCount,
@@ -913,6 +1350,34 @@ export function generateFloorplanDxf(config: ConfigState, metrics: HouseMetrics)
   for (let j = 1; j < metrics.baysZ; j++) {
     const y = j * BAY_WIDTH_IN;
     addLine('BAY_GRID', 0, y, w, y);
+  }
+
+  // Interior partition & wet-core cassettes locked to the 50-inch grid
+  const interiorSegs = getInteriorPartitionSegments(
+    config.interiorLayout,
+    metrics.baysX,
+    metrics.baysZ,
+  );
+  for (const seg of interiorSegs) {
+    if (seg.axis === 'x') {
+      const y = seg.lineIndex * BAY_WIDTH_IN;
+      addLine(
+        'INTERIOR_PARTITIONS',
+        seg.startBay * BAY_WIDTH_IN,
+        y,
+        seg.endBay * BAY_WIDTH_IN,
+        y,
+      );
+    } else {
+      const x = seg.lineIndex * BAY_WIDTH_IN;
+      addLine(
+        'INTERIOR_PARTITIONS',
+        x,
+        seg.startBay * BAY_WIDTH_IN,
+        x,
+        seg.endBay * BAY_WIDTH_IN,
+      );
+    }
   }
 
   // Title annotation

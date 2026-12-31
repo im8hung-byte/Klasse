@@ -1,7 +1,11 @@
+import { CurrencyCode, FxRatesSnapshot } from './currency';
 import { CoordinatorMessage, FactoryStoreState, RequisitionOrder } from './factoryState';
+import { JamaicaMaterialItem } from './jamaicaMarketPricing';
 import { SiteSettings } from './siteSettings';
 
-export type StaffRole = 'admin' | 'staff';
+export type { CurrencyCode, FxRatesSnapshot };
+
+export type StaffRole = 'admin' | 'staff' | 'setup';
 
 export interface StaffUser {
   id: number;
@@ -15,17 +19,47 @@ export interface StaffUser {
 export interface AuthStatusResponse {
   hasAdmin: boolean;
   envAdminConfigured: boolean;
+  oneTimeSetupAvailable: boolean;
+  setupLoginEmail: string;
+  devSetupCode?: string | null;
+  requiresSetup: boolean;
   user: StaffUser | null;
 }
 
 export interface SiteConfigResponse {
   settings: SiteSettings;
   needsFirstRunSetup: boolean;
+  oneTimeSetupAvailable: boolean;
+  setupLoginEmail: string;
+  devSetupCode?: string | null;
   envAdminConfigured: boolean;
+}
+
+export interface OrderAttachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+}
+
+export interface EmailOutboxEntry {
+  id: string;
+  recipient: string;
+  subject: string;
+  template: string;
+  status: 'sent' | 'queued-local' | 'failed';
+  providerId: string | null;
+  preview: string;
+  createdAt: string;
 }
 
 export interface FactoryApiPayload extends FactoryStoreState {
   staffUsers: StaffUser[];
+  jamaicaMaterials?: JamaicaMaterialItem[];
+  emailProviderConfigured?: boolean;
+  emailOutbox?: EmailOutboxEntry[];
+  orders: (RequisitionOrder & { attachments?: OrderAttachment[] })[];
 }
 
 export interface CustomerOrderLookupResponse {
@@ -38,6 +72,7 @@ export interface CustomerOrderLookupResponse {
     carrier: string;
   } | null;
   messages: (CoordinatorMessage & { orderId: string })[];
+  attachments?: OrderAttachment[];
 }
 
 async function parseJson<T>(res: Response): Promise<T> {
@@ -64,6 +99,12 @@ export const api = {
     return parseJson<SiteConfigResponse>(res);
   },
 
+  async getFxRates(forceRefresh = false): Promise<FxRatesSnapshot> {
+    const qs = forceRefresh ? '?refresh=1' : '';
+    const res = await fetch(`/api/fx-rates${qs}`);
+    return parseJson<FxRatesSnapshot>(res);
+  },
+
   async updateSiteSettings(
     token: string,
     settings: Partial<SiteSettings>,
@@ -83,16 +124,19 @@ export const api = {
     return parseJson<AuthStatusResponse>(res);
   },
 
-  async setupAdmin(payload: {
-    fullName: string;
-    email: string;
-    password: string;
-    settings?: Partial<SiteSettings>;
-    clearSampleData?: boolean;
-  }): Promise<{ token: string; user: StaffUser; settings: SiteSettings }> {
-    const res = await fetch('/api/auth/setup-admin', {
+  async completeSetup(
+    setupToken: string,
+    payload: {
+      fullName: string;
+      email: string;
+      password: string;
+      settings?: Partial<SiteSettings>;
+      clearSampleData?: boolean;
+    },
+  ): Promise<{ token: string; user: StaffUser; settings: SiteSettings }> {
+    const res = await fetch('/api/auth/complete-setup', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(setupToken),
       body: JSON.stringify(payload),
     });
     return parseJson<{ token: string; user: StaffUser; settings: SiteSettings }>(res);
@@ -101,13 +145,35 @@ export const api = {
   async login(payload: {
     email: string;
     password: string;
-  }): Promise<{ token: string; user: StaffUser }> {
+  }): Promise<{ token: string; user: StaffUser; requiresSetup?: boolean }> {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    return parseJson<{ token: string; user: StaffUser }>(res);
+    return parseJson<{ token: string; user: StaffUser; requiresSetup?: boolean }>(res);
+  },
+
+  async forgotPassword(email: string): Promise<{ ok: boolean; message: string; devResetCode?: string }> {
+    const res = await fetch('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    return parseJson<{ ok: boolean; message: string; devResetCode?: string }>(res);
+  },
+
+  async resetPassword(payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<{ ok: boolean; message: string }> {
+    const res = await fetch('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ ok: boolean; message: string }>(res);
   },
 
   async logout(token: string | null): Promise<void> {
@@ -121,18 +187,20 @@ export const api = {
     clientName: string;
     email: string;
     parish: string;
+    siteLocationDetail?: string;
     mode: 'house' | 'cassettes';
     summaryTitle: string;
     cassetteCount: number;
     totalJmd: number;
     notes: string;
-  }): Promise<{ orderId: string; batchId: string }> {
+    siteAttachments?: { fileName: string; dataUrl: string }[];
+  }): Promise<{ orderId: string; batchId: string; attachmentsSaved?: number }> {
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    return parseJson<{ orderId: string; batchId: string }>(res);
+    return parseJson<{ orderId: string; batchId: string; attachmentsSaved?: number }>(res);
   },
 
   async lookupOrder(orderId: string, email: string): Promise<CustomerOrderLookupResponse> {
@@ -246,6 +314,47 @@ export const api = {
   async deleteStaffMember(token: string, staffId: number): Promise<FactoryApiPayload> {
     const res = await fetch(`/api/admin/staff/${staffId}`, {
       method: 'DELETE',
+      headers: authHeaders(token),
+    });
+    return parseJson<FactoryApiPayload>(res);
+  },
+
+  async createMaterialCost(
+    token: string,
+    payload: Omit<JamaicaMaterialItem, 'id' | 'updatedAt'>,
+  ): Promise<FactoryApiPayload> {
+    const res = await fetch('/api/admin/materials', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<FactoryApiPayload>(res);
+  },
+
+  async updateMaterialCost(
+    token: string,
+    materialId: string,
+    patch: Partial<Omit<JamaicaMaterialItem, 'id' | 'sku' | 'updatedAt'>>,
+  ): Promise<FactoryApiPayload> {
+    const res = await fetch(`/api/admin/materials/${encodeURIComponent(materialId)}`, {
+      method: 'PATCH',
+      headers: authHeaders(token),
+      body: JSON.stringify(patch),
+    });
+    return parseJson<FactoryApiPayload>(res);
+  },
+
+  async deleteMaterialCost(token: string, materialId: string): Promise<FactoryApiPayload> {
+    const res = await fetch(`/api/admin/materials/${encodeURIComponent(materialId)}`, {
+      method: 'DELETE',
+      headers: authHeaders(token),
+    });
+    return parseJson<FactoryApiPayload>(res);
+  },
+
+  async resetMaterialCosts(token: string): Promise<FactoryApiPayload> {
+    const res = await fetch('/api/admin/materials/reset', {
+      method: 'POST',
       headers: authHeaders(token),
     });
     return parseJson<FactoryApiPayload>(res);

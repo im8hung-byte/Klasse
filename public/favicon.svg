@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#FBFBF9"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" stroke="#1D1D1F" stroke-opacity="0.12" stroke-width="1.5"/>
+  <!-- Mono-slope zinc roof datum -->
+  <path d="M10 17L54 22.5V26L10 20.5V17Z" fill="#6E7880"/>
+  <!-- Strictly level 50x26 clerestory band -->
+  <rect x="14" y="25" width="36" height="7" rx="1" fill="#E3EFF5" stroke="#9A6334" stroke-width="1.8"/>
+  <line x1="26" y1="25" x2="26" y2="32" stroke="#9A6334" stroke-width="1.4"/>
+  <line x1="38" y1="25" x2="38" y2="32" stroke="#9A6334" stroke-width="1.4"/>
+  <!-- Uniform 50x98 lower modular timber cassettes -->
+  <rect x="14" y="34" width="11" height="19" rx="1" fill="#D4A676" stroke="#8C562B" stroke-width="1.8"/>
+  <rect x="26.5" y="34" width="11" height="19" rx="1" fill="#DCECF4" stroke="#1D1D1F" stroke-width="1.8"/>
+  <rect x="39" y="34" width="11" height="19" rx="1" fill="#C9945E" stroke="#8C562B" stroke-width="1.8"/>
+  <!-- Concrete curb datum -->
+  <rect x="11" y="53" width="42" height="3.5" rx="1" fill="#1B4332"/>
+</svg>

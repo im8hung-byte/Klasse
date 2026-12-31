@@ -5,6 +5,7 @@
  */
 
 import { ConfigState, formatJmd, HOUSE_PRESETS, HouseMetrics } from './cassetteMath';
+import { formatMoney, SiteSettings } from './siteSettings';
 
 export type FactoryBayId = 'bay-01' | 'bay-02' | 'bay-03' | 'bay-04';
 
@@ -249,8 +250,8 @@ export function createSeedFactoryState(): FactoryStoreState {
       {
         id: 'inv-bolts',
         sku: 'BLT-M12',
-        name: 'M12 × 140mm Concealed Edge Bolts',
-        spec: 'Hot-dip galvanized + washer',
+        name: 'M12 × 100mm Concealed Edge Bolts',
+        spec: 'HDG hex bolt + 36mm washers (76mm twin stile)',
         destinationBay: 'bay-03',
         unit: 'units',
         requiredQty: 1200,
@@ -482,7 +483,12 @@ export function generateFactoryCsv(state: FactoryStoreState): string {
   return [header, ...rows].join('\n');
 }
 
-export function generateShippingManifestText(batch: FactoryBatch): string {
+export function generateShippingManifestText(
+  batch: FactoryBatch,
+  settings?: Pick<SiteSettings, 'currencyCode' | 'currencySymbol' | 'exchangeRateFromJmd'>,
+): string {
+  const code = settings?.currencyCode || 'JMD';
+  const formattedTotal = settings ? formatMoney(batch.estimatedJmd, settings) : formatJmd(batch.estimatedJmd);
   return [
     '============================================================',
     'BUCHT WERKE / JACKS HILL — SHIPPING & DISPATCH MANIFEST',
@@ -494,13 +500,13 @@ export function generateShippingManifestText(batch: FactoryBatch): string {
     `Destination:      ${batch.parish}, Jamaica`,
     `Assigned Carrier: ${batch.carrier}`,
     `Total Cassettes:  ${batch.cassetteCount} units`,
-    `Valuation (JMD):  ${formatJmd(batch.estimatedJmd)} (Request-Only / Excl. GCT)`,
+    `Valuation (${code}):  ${formattedTotal} (Request-Only / Excl. GCT)`,
     `Mill Status:      ${batch.status} (${batch.progressPct}%)`,
     '------------------------------------------------------------',
     'QC CHECKLIST:',
-    '[x] 1/2" compression inner groove tolerance verified (±0.015")',
-    '[x] Concealed M12 side-to-side edge-bolt bores aligned',
-    '[x] Zero exposed fasteners on plywood exterior faces',
+    '[x] 0.502" front CNC dado groove tolerance verified (±0.015")',
+    '[x] Rear-cavity M12 × 100mm twin-stile edge-bolt bores aligned (±0.020")',
+    '[x] Zero exposed fasteners on exterior plywood faces',
     '[x] Two-person carry handles & edge protectors fitted',
     '============================================================',
   ].join('\n');

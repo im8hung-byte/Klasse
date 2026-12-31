@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  Download,
   FileText,
   Lock,
   Search,
@@ -9,6 +10,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { api, CustomerOrderLookupResponse } from '../lib/apiClient';
+import { HOUSE_MEDIA } from '../lib/mediaAssets';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 
 interface CustomerTrackOrderViewProps {
@@ -61,10 +63,42 @@ export function CustomerTrackOrderView({
     await performLookup(orderIdInput, emailInput);
   };
 
-  const handleLoadSample = async () => {
-    setOrderIdInput('JH-8842');
-    setEmailInput('mark.harrison@ridgefield.jm');
-    await performLookup('JH-8842', 'mark.harrison@ridgefield.jm');
+  const handleLoadSample = async (
+    sampleId = 'JH-8842',
+    sampleEmail = 'mark.harrison@ridgefield.jm',
+  ) => {
+    setOrderIdInput(sampleId);
+    setEmailInput(sampleEmail);
+    await performLookup(sampleId, sampleEmail);
+  };
+
+  const handleDownloadOrderReceipt = () => {
+    if (!record) return;
+    const lines = [
+      '====================================================================',
+      `${siteSettings.brandName.toUpperCase()} — BUILD ALLOTMENT RECEIPT`,
+      '====================================================================',
+      `Order Reference : ${record.order.id}`,
+      `Client          : ${record.order.clientName} (${record.order.email})`,
+      `Location        : ${record.order.parish} · ${record.order.siteAddress}`,
+      `Configuration   : ${record.order.summaryTitle}`,
+      `Cassette Count  : ${record.order.cassetteCount} pcs`,
+      `Contract Total  : ${formatMoney(record.order.totalJmd, siteSettings)} (${siteSettings.currencyCode})`,
+      `Current Stage   : ${record.order.stage} (${record.order.assemblyPct}% complete)`,
+      `Status          : ${record.order.status}`,
+      `Logged Date     : ${record.order.createdAt}`,
+      '',
+      'NOTES:',
+      record.order.notes || 'None recorded.',
+      '====================================================================',
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${record.order.id.toLowerCase()}-allotment-summary.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -95,17 +129,17 @@ export function CustomerTrackOrderView({
     : 0;
 
   return (
-    <section className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-10">
-      {/* Editorial Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#E6E2D8] pb-8">
+    <section className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
+      {/* Google Carbon Header */}
+      <div className="bg-[#FFFFFF] rounded-[32px] border border-[#E3E5E2] p-7 sm:p-9 flex flex-col md:flex-row md:items-end justify-between gap-6 shadow-[0_8px_28px_-14px_rgba(19,19,20,0.06)]">
         <div className="max-w-2xl">
-          <p className="font-mono text-xs tracking-wider text-[#6B665E]">
+          <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#8F5B30]">
             Client Requisition Portal · {siteSettings.millName}
           </p>
-          <h1 className="font-serif text-3xl sm:text-5xl font-medium text-[#141311] mt-2 leading-[1.1]">
+          <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#131314] mt-2 leading-[1.06] tracking-tight">
             Track Your Build Allotment
           </h1>
-          <p className="text-sm sm:text-base text-[#524E48] mt-3 leading-relaxed">
+          <p className="text-sm sm:text-base text-[#5F6368] mt-3 leading-relaxed">
             Enter your Order Reference and email address to check real-time {siteSettings.millName} fabrication progress, milestone schedules, and coordinator notes.
           </p>
         </div>
@@ -113,7 +147,7 @@ export function CustomerTrackOrderView({
         <button
           type="button"
           onClick={onOpenStaffPortal}
-          className="inline-flex items-center gap-2 self-start md:self-auto px-4 py-2.5 rounded-md text-xs font-medium border border-[#D4D1C8] bg-white text-[#0E1114] hover:border-[#0D1114] transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-2 self-start md:self-auto px-4 py-2.5 rounded-full text-xs font-medium border border-[#D6D9D5] bg-[#EFF1EE] text-[#131314] hover:bg-[#E4E7E3] transition-colors cursor-pointer whitespace-nowrap"
         >
           <Lock className="w-3.5 h-3.5" aria-hidden="true" />
           Staff &amp; Administration Login
@@ -121,10 +155,10 @@ export function CustomerTrackOrderView({
       </div>
 
       {/* Order Lookup Form Card */}
-      <div className="bg-white border border-[#E3E1DB] rounded-lg p-6 sm:p-8">
+      <div className="bg-[#FFFFFF] border border-[#E3E5E2] rounded-[28px] p-6 sm:p-8 shadow-[0_12px_32px_-20px_rgba(19,19,20,0.08)]">
         <form onSubmit={handleSubmitLookup} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
           <div className="md:col-span-4">
-            <label htmlFor="track-order-id" className="block font-mono text-xs text-[#61676F] mb-1.5">
+            <label htmlFor="track-order-id" className="block text-xs font-medium text-[#5F6368] mb-1.5">
               Order Reference
             </label>
             <input
@@ -133,12 +167,12 @@ export function CustomerTrackOrderView({
               value={orderIdInput}
               onChange={(e) => setOrderIdInput(e.target.value)}
               placeholder={`e.g. ${siteSettings.orderPrefix}-8842`}
-              className="w-full px-3.5 py-2.5 rounded-md text-sm bg-[#F8F7F4] border border-[#D4D1C8] text-[#0E1114] focus:outline-none focus:border-[#0D1114]"
+              className="w-full px-4 py-2.5 rounded-2xl text-sm bg-[#EFF1EE] border border-transparent text-[#131314] focus:border-[#131314] focus:bg-[#FFFFFF] focus:outline-none transition-colors"
             />
           </div>
 
           <div className="md:col-span-5">
-            <label htmlFor="track-order-email" className="block font-mono text-xs text-[#61676F] mb-1.5">
+            <label htmlFor="track-order-email" className="block text-xs font-medium text-[#5F6368] mb-1.5">
               Client Email Address
             </label>
             <input
@@ -147,7 +181,7 @@ export function CustomerTrackOrderView({
               value={emailInput}
               onChange={(e) => setEmailInput(e.target.value)}
               placeholder={siteSettings.contactEmail}
-              className="w-full px-3.5 py-2.5 rounded-md text-sm bg-[#F8F7F4] border border-[#D4D1C8] text-[#0E1114] focus:outline-none focus:border-[#0D1114]"
+              className="w-full px-4 py-2.5 rounded-2xl text-sm bg-[#EFF1EE] border border-transparent text-[#131314] focus:border-[#131314] focus:bg-[#FFFFFF] focus:outline-none transition-colors"
             />
           </div>
 
@@ -155,7 +189,7 @@ export function CustomerTrackOrderView({
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md text-sm font-semibold bg-[#0D1114] text-white hover:bg-[#1C3D32] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Search className="w-4 h-4" aria-hidden="true" />
               {loading ? 'Checking Yard...' : 'Check Status'}
@@ -163,21 +197,30 @@ export function CustomerTrackOrderView({
           </div>
         </form>
 
-        <div className="mt-4 pt-4 border-t border-[#ECEAE4] flex flex-wrap items-center justify-between gap-3 text-xs text-[#61676F]">
+        <div className="mt-4 pt-4 border-t border-[#E3E5E2] flex flex-wrap items-center justify-between gap-3 text-xs text-[#5F6368]">
           <span>Private lookup verifies both Order Reference and email on file.</span>
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            className="font-semibold text-[#8D592C] hover:underline underline-offset-4 cursor-pointer"
-          >
-            Preview active build JH-8842 →
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleLoadSample('JH-8842', 'mark.harrison@ridgefield.jm')}
+              className="px-3.5 py-1.5 rounded-full bg-[#EFF1EE] hover:bg-[#131314] hover:text-[#F2F3F1] font-medium text-[#131314] transition-colors cursor-pointer"
+            >
+              Preview JH-8842 (St Andrew Base) →
+            </button>
+            <button
+              type="button"
+              onClick={() => handleLoadSample('JH-8839', 'devon.campbell@portland.jm')}
+              className="px-3.5 py-1.5 rounded-full bg-[#EFF1EE] hover:bg-[#131314] hover:text-[#F2F3F1] font-medium text-[#131314] transition-colors cursor-pointer"
+            >
+              Preview JH-8839 (Portland Hall) →
+            </button>
+          </div>
         </div>
 
         {error && (
           <p
             role="alert"
-            className="mt-4 text-xs text-[#9A3412] bg-[#FEF2F2] border border-[#FECACA] px-4 py-3"
+            className="mt-4 text-xs text-[#B3261E] bg-[#FCECEC] border border-[#B3261E]/30 rounded-2xl px-4 py-3"
           >
             {error}
           </p>
@@ -189,44 +232,52 @@ export function CustomerTrackOrderView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left 8 cols: 4-Stage Progress & Wire Schedule */}
           <div className="lg:col-span-8 space-y-6">
-            <div className="bg-white border border-[#E6E2D8] p-6 sm:p-8 space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EFECE4] pb-5">
+            <div className="bg-[#FFFFFF] border border-[#E3E5E2] rounded-[28px] p-6 sm:p-8 space-y-6 shadow-[0_12px_32px_-20px_rgba(19,19,20,0.08)]">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E3E5E2] pb-5">
                 <div>
-                  <p className="font-mono text-xs text-[#6B665E]">
+                  <p className="font-mono text-xs text-[#8F5B30]">
                     Order {record.order.id} · {record.order.parish} · Logged {record.order.createdAt}
                   </p>
-                  <h2 className="font-serif text-2xl sm:text-3xl font-medium text-[#141311] mt-1">
+                  <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#131314] mt-1">
                     {record.order.summaryTitle}
                   </h2>
-                  <p className="text-sm text-[#524E48] mt-1">
+                  <p className="text-sm text-[#5F6368] mt-1">
                     {record.order.clientName} · {record.order.siteAddress}
                   </p>
                 </div>
 
                 <div className="text-left sm:text-right">
-                  <p className="font-mono text-xs text-[#6B665E]">
+                  <p className="font-mono text-xs text-[#5F6368]">
                     Contract Total ({siteSettings.currencyCode})
                   </p>
-                  <p className="font-mono text-2xl font-medium text-[#141311] tabular-nums mt-0.5">
+                  <p className="font-mono text-2xl font-semibold text-[#131314] tabular-nums mt-0.5">
                     {formatMoney(record.order.totalJmd, siteSettings)}
                   </p>
-                  <p className="font-mono text-xs text-[#15372C] mt-0.5">
+                  <p className="font-mono text-xs text-[#1F6E43] font-medium mt-0.5">
                     {record.order.status} · {record.order.cassetteCount} cassettes
                   </p>
+                  <button
+                    type="button"
+                    onClick={handleDownloadOrderReceipt}
+                    className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-[#EFF1EE] text-[#131314] hover:bg-[#131314] hover:text-[#F2F3F1] transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" aria-hidden="true" />
+                    Download Summary (.txt)
+                  </button>
                 </div>
               </div>
 
               {/* 4-Stage Progress Stepper */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs font-mono text-[#6B665E]">
+                <div className="flex items-center justify-between text-xs font-mono text-[#5F6368]">
                   <span>Fabrication &amp; Assembly Progress</span>
-                  <span className="text-[#141311] font-medium tabular-nums">
+                  <span className="text-[#131314] font-semibold tabular-nums">
                     {record.order.assemblyPct}% complete
                   </span>
                 </div>
-                <div className="w-full h-1.5 bg-[#ECE8DE] overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-[#EFF1EE] overflow-hidden">
                   <div
-                    className="h-full bg-[#15372C] transition-all duration-300"
+                    className="h-full rounded-full bg-[#131314] transition-all duration-300"
                     style={{ width: `${record.order.assemblyPct}%` }}
                   />
                 </div>
@@ -236,22 +287,22 @@ export function CustomerTrackOrderView({
                     return (
                       <div
                         key={stage}
-                        className={`p-3 border text-xs ${
+                        className={`p-3.5 rounded-2xl border text-xs ${
                           completed
-                            ? 'bg-[#F5F8F6] border-[#15372C]/30 text-[#141311]'
-                            : 'bg-[#FAF9F6] border-[#ECE8DE] text-[#857F75]'
+                            ? 'bg-[#E7F4EC] border-[#1F6E43]/25 text-[#131314]'
+                            : 'bg-[#EFF1EE] border-transparent text-[#5F6368]'
                         }`}
                       >
                         <div className="flex items-center gap-1.5 font-mono text-[11px] mb-1">
                           <CheckCircle2
                             className={`w-3.5 h-3.5 ${
-                              completed ? 'text-[#15372C]' : 'text-[#C6C0B4]'
+                              completed ? 'text-[#1F6E43]' : 'text-[#C4C7C5]'
                             }`}
                             aria-hidden="true"
                           />
                           <span>0{idx + 1}</span>
                         </div>
-                        <p className="font-medium">{stage}</p>
+                        <p className="font-semibold">{stage}</p>
                       </div>
                     );
                   })}
@@ -260,30 +311,30 @@ export function CustomerTrackOrderView({
 
               {/* Mill Batch Info */}
               {record.batch && (
-                <div className="bg-[#FAF9F6] border border-[#EAE5DA] p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
-                  <div className="flex items-center gap-2.5 text-[#141311]">
-                    <Truck className="w-4 h-4 text-[#15372C]" aria-hidden="true" />
+                <div className="bg-[#EFF1EE] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+                  <div className="flex items-center gap-2.5 text-[#131314]">
+                    <Truck className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
                     <span>
                       Mill Batch <strong className="font-mono">{record.batch.id}</strong> · Station{' '}
                       <strong className="font-mono uppercase">{record.batch.bay}</strong> · Carrier:{' '}
                       {record.batch.carrier}
                     </span>
                   </div>
-                  <span className="font-mono text-[#15372C]">{record.batch.status}</span>
+                  <span className="font-mono font-semibold text-[#1F6E43]">{record.batch.status}</span>
                 </div>
               )}
 
-              {/* Payment Schedule Ledger (Read-only for Customers) */}
+              {/* Payment Schedule Ledger */}
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-serif text-lg font-medium text-[#141311]">
+                  <h3 className="font-display text-lg font-semibold text-[#131314]">
                     Bank Wire / ACH Milestone Ledger
                   </h3>
-                  <span className="font-mono text-xs text-[#6B665E]">
+                  <span className="font-mono text-xs text-[#5F6368]">
                     {record.order.invoicePaidCount} of 4 settled
                   </span>
                 </div>
-                <div className="divide-y divide-[#EFECE4] border border-[#E6E2D8]">
+                <div className="divide-y divide-[#E3E5E2] border border-[#E3E5E2] rounded-2xl overflow-hidden">
                   {[
                     'Milestone 1 · 25% Yard Allotment Deposit',
                     'Milestone 2 · 25% CNC Milling & Edge-Bolt Prep',
@@ -295,12 +346,12 @@ export function CustomerTrackOrderView({
                     return (
                       <div
                         key={label}
-                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs bg-white"
+                        className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-[#FFFFFF]"
                       >
-                        <span className="text-[#2E2B27]">{label}</span>
+                        <span className="text-[#2F3130]">{label}</span>
                         <div className="flex items-center gap-4 font-mono tabular-nums">
-                          <span className="text-[#141311]">{formatMoney(amount, siteSettings)}</span>
-                          <span className={paid ? 'text-[#15372C] font-medium' : 'text-[#857F75]'}>
+                          <span className="text-[#131314] font-medium">{formatMoney(amount, siteSettings)}</span>
+                          <span className={paid ? 'text-[#1F6E43] font-semibold' : 'text-[#5F6368]'}>
                             {paid ? 'Settled' : 'Scheduled'}
                           </span>
                         </div>
@@ -310,12 +361,37 @@ export function CustomerTrackOrderView({
                 </div>
               </div>
 
+              {record.attachments && record.attachments.length > 0 && (
+                <div className="space-y-2.5 pt-2">
+                  <h3 className="font-display text-lg font-semibold text-[#131314]">
+                    Uploaded Site &amp; Track Photos ({record.attachments.length})
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {record.attachments.map((att) => (
+                      <figure
+                        key={att.id}
+                        className="rounded-2xl overflow-hidden border border-[#E3E5E2] bg-[#EFF1EE]"
+                      >
+                        <img
+                          src={att.dataUrl}
+                          alt={att.fileName}
+                          className="w-full h-28 object-cover"
+                        />
+                        <figcaption className="px-3 py-1.5 font-mono text-[10px] text-[#5F6368] truncate">
+                          {att.fileName}
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <p className="text-xs text-[#6B665E]">Site notes: {record.order.notes}</p>
+                <p className="text-xs text-[#5F6368]">Site notes: {record.order.notes}</p>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#D8D3C8] text-[#141311] hover:border-[#141311] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium border border-[#D6D9D5] text-[#131314] hover:bg-[#EFF1EE] transition-colors cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                   Print Build Dossier
@@ -325,29 +401,29 @@ export function CustomerTrackOrderView({
           </div>
 
           {/* Right 4 cols: Live Coordinator Correspondence */}
-          <aside className="lg:col-span-4 bg-white border border-[#E6E2D8] p-6 space-y-4">
-            <div className="border-b border-[#EFECE4] pb-3">
-              <p className="font-mono text-[11px] text-[#6B665E]">
+          <aside className="lg:col-span-4 bg-[#FFFFFF] border border-[#E3E5E2] rounded-[28px] p-6 space-y-4 shadow-[0_12px_32px_-20px_rgba(19,19,20,0.08)]">
+            <div className="border-b border-[#E3E5E2] pb-3.5">
+              <p className="font-mono text-[11px] text-[#8F5B30]">
                 {siteSettings.millName.toUpperCase()} DESK
               </p>
-              <h3 className="font-serif text-xl font-medium text-[#141311] mt-0.5">
+              <h3 className="font-display text-xl font-semibold text-[#131314] mt-0.5">
                 Project Coordinator Notes
               </h3>
             </div>
 
             <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
               {record.messages.length === 0 ? (
-                <p className="text-xs text-[#6B665E] py-4">
+                <p className="text-xs text-[#5F6368] py-4">
                   No messages logged yet. Send a site access or schedule note below.
                 </p>
               ) : (
                 record.messages.map((m) => (
                   <div
                     key={m.id}
-                    className={`p-3.5 text-xs space-y-1 border ${
+                    className={`p-3.5 rounded-2xl text-xs space-y-1 ${
                       m.sender === 'coordinator'
-                        ? 'bg-[#FAF9F6] border-[#E6E2D8]'
-                        : 'bg-[#141311] text-[#FAF9F6] border-[#141311]'
+                        ? 'bg-[#EFF1EE] text-[#131314]'
+                        : 'bg-[#131314] text-[#F2F3F1]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 font-mono text-[10px] opacity-75">
@@ -361,25 +437,25 @@ export function CustomerTrackOrderView({
             </div>
 
             {msgError && (
-              <p role="alert" className="text-xs text-[#9A3412]">
+              <p role="alert" className="text-xs text-[#B3261E]">
                 {msgError}
               </p>
             )}
 
-            <form onSubmit={handleSendMessage} className="flex gap-2 pt-2 border-t border-[#EFECE4]">
+            <form onSubmit={handleSendMessage} className="flex gap-2 pt-3 border-t border-[#E3E5E2]">
               <input
                 type="text"
                 value={chatDraft}
                 onChange={(e) => setChatDraft(e.target.value)}
                 placeholder={`Write a note to ${siteSettings.millName}...`}
                 aria-label="Message project coordinator"
-                className="flex-1 px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA] text-[#141311] focus:outline-none focus:border-[#15372C]"
+                className="flex-1 px-4 py-2 rounded-full text-xs bg-[#EFF1EE] border border-transparent text-[#131314] focus:outline-none focus:border-[#131314] focus:bg-[#FFFFFF]"
               />
               <button
                 type="submit"
                 disabled={sendingMsg}
                 aria-label="Send message"
-                className="px-3.5 py-2 bg-[#15372C] text-[#FAF9F6] hover:bg-[#0F2A22] disabled:opacity-60 cursor-pointer"
+                className="px-4 py-2 rounded-full bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] disabled:opacity-60 cursor-pointer transition-colors"
               >
                 <Send className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -387,29 +463,29 @@ export function CustomerTrackOrderView({
           </aside>
         </div>
       ) : (
-        /* Quiet Empty Prompt with Architectural Photography */
-        <div className="grid grid-cols-1 md:grid-cols-12 bg-white border border-[#E6E2D8] overflow-hidden">
-          <div className="md:col-span-6 relative min-h-[260px]">
+        /* Quiet Empty Prompt with Bundled Architectural Photography */
+        <div className="grid grid-cols-1 md:grid-cols-12 bg-[#FFFFFF] border border-[#E3E5E2] rounded-[32px] overflow-hidden shadow-[0_12px_32px_-20px_rgba(19,19,20,0.08)]">
+          <div className="md:col-span-6 relative min-h-[280px] bg-[#EFF1EE]">
             <img
-              src="/src/assets/images/stage_construction_hillside_1798583853757.jpg"
-              alt="Jack's Hill timber cassettes being bolted into place on a Jamaican hillside"
+              src={HOUSE_MEDIA.singleCassetteScale.src}
+              alt={HOUSE_MEDIA.singleCassetteScale.alt}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           </div>
           <div className="md:col-span-6 p-8 sm:p-10 flex flex-col justify-center space-y-4">
-            <p className="font-mono text-xs text-[#6B665E]">NEW REQUISITIONS</p>
-            <h2 className="font-serif text-2xl sm:text-3xl font-medium text-[#141311]">
+            <p className="font-mono text-xs text-[#8F5B30]">NEW REQUISITIONS</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#131314] tracking-tight">
               Haven’t configured your house yet?
             </h2>
-            <p className="text-sm text-[#524E48] leading-relaxed">
+            <p className="text-sm text-[#5F6368] leading-relaxed">
               Design your bay layout in our interactive 3D Studio or select individual oiled-cedar cassettes from the Index. Submitting a specification immediately generates a tracking reference linked to {siteSettings.millName}.
             </p>
             <div className="pt-2">
               <button
                 type="button"
                 onClick={onOpenBuilder}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-[#15372C] text-[#FAF9F6] hover:bg-[#0F2A22] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] transition-colors cursor-pointer"
               >
                 Launch 3D Studio
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />

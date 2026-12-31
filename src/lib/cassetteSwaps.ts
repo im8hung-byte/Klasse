@@ -1,0 +1,545 @@
+/**
+ * Pure domain math for invariant hot-swappable cassettes (Lower, Upper, Roof, Floor),
+ * perspective facade plane calibration across all 6 architectural configurations & both
+ * structural specifications, and Apple macOS OS X Genie window-swap animation vectors.
+ */
+
+import {
+  BAY_WIDTH_IN,
+  CASSETTE_DEPTH_IN,
+  ConfigState,
+  FloorBayType,
+  normalizeFloorBays,
+  normalizeRoofBays,
+  normalizeUpperWalls,
+  PieceCode,
+  PresetId,
+  RoofBayType,
+  SpecSystemId,
+  UPPER_HEIGHT_IN,
+  UpperBayType,
+  WallBayType,
+  WallSide,
+} from './cassetteMath';
+import { Quad2D } from './realityOrbit';
+
+export type CassetteSlotKind = 'lower' | 'upper' | 'roof' | 'floor';
+
+export interface InvariantCassetteDims {
+  widthIn: number;
+  heightIn: number;
+  depthIn: number;
+  label: string;
+  orientationLabel: string;
+}
+
+/**
+ * Returns locked, invariant physical dimensions for any cassette slot kind under a given
+ * structural specification. Swapping infill within a slot NEVER alters these dimensions.
+ */
+export function getInvariantCassetteDims(
+  slotKind: CassetteSlotKind,
+  specSystem: SpecSystemId,
+): InvariantCassetteDims {
+  const fullLengthIn = specSystem === 'locked-timber' ? 90 : 98;
+  switch (slotKind) {
+    case 'lower':
+      return {
+        widthIn: BAY_WIDTH_IN,
+        heightIn: fullLengthIn,
+        depthIn: CASSETTE_DEPTH_IN,
+        label: `${BAY_WIDTH_IN} × ${fullLengthIn} × ${CASSETTE_DEPTH_IN}"`,
+        orientationLabel: 'Upright Wall',
+      };
+    case 'upper':
+      return {
+        widthIn: BAY_WIDTH_IN,
+        heightIn: UPPER_HEIGHT_IN,
+        depthIn: CASSETTE_DEPTH_IN,
+        label: `${BAY_WIDTH_IN} × ${UPPER_HEIGHT_IN} × ${CASSETTE_DEPTH_IN}"`,
+        orientationLabel: 'Level Clerestory',
+      };
+    case 'roof':
+      return {
+        widthIn: BAY_WIDTH_IN,
+        heightIn: fullLengthIn,
+        depthIn: CASSETTE_DEPTH_IN,
+        label: `${BAY_WIDTH_IN} × ${fullLengthIn} × ${CASSETTE_DEPTH_IN}"`,
+        orientationLabel: 'Flat Roof Deck',
+      };
+    case 'floor':
+      return {
+        widthIn: BAY_WIDTH_IN,
+        heightIn: fullLengthIn,
+        depthIn: CASSETTE_DEPTH_IN,
+        label: `${BAY_WIDTH_IN} × ${fullLengthIn} × ${CASSETTE_DEPTH_IN}"`,
+        orientationLabel: 'Flat Floor Deck',
+      };
+  }
+}
+
+export interface RealityDockItem {
+  code: PieceCode;
+  dockIndex: number;
+  slotKind: CassetteSlotKind;
+  shortName: string;
+  targetVariantLabel: string;
+  /** Default variant value applied when user equips this dock cassette as a brush */
+  lowerType?: WallBayType;
+  upperType?: UpperBayType;
+  roofType?: RoofBayType;
+  floorType?: FloorBayType;
+}
+
+/**
+ * Complete 8-cassette macOS Dock strip shown in Reality View 360° so every single
+ * modular cassette type in the system (SO, GL, LV, DR, SV, UP, RF, FL) is live & swappable.
+ */
+export const REALITY_DOCK_CASSETTES: readonly RealityDockItem[] = [
+  { code: 'SO', dockIndex: 0, slotKind: 'lower', shortName: 'Solid', targetVariantLabel: 'Lower Wall', lowerType: 'SO' },
+  { code: 'GL', dockIndex: 1, slotKind: 'lower', shortName: 'Glass', targetVariantLabel: 'Lower Wall', lowerType: 'GL' },
+  { code: 'LV', dockIndex: 2, slotKind: 'lower', shortName: 'Louver', targetVariantLabel: 'Lower Wall', lowerType: 'LV' },
+  { code: 'DR', dockIndex: 3, slotKind: 'lower', shortName: 'Door', targetVariantLabel: 'Lower Wall', lowerType: 'DR' },
+  { code: 'SV', dockIndex: 4, slotKind: 'lower', shortName: 'Service', targetVariantLabel: 'Lower Wall', lowerType: 'SV' },
+  { code: 'UP', dockIndex: 5, slotKind: 'upper', shortName: 'Upper', targetVariantLabel: '50×26" Clerestory', upperType: 'UG' },
+  { code: 'RF', dockIndex: 6, slotKind: 'roof', shortName: 'Roof', targetVariantLabel: '50" Roof Cassette', roofType: 'ZN' },
+  { code: 'FL', dockIndex: 7, slotKind: 'floor', shortName: 'Floor', targetVariantLabel: '50" Floor Cassette', floorType: 'PL' },
+] as const;
+
+export function getDockIndexForSlot(slotKind: CassetteSlotKind, value: string): number {
+  if (slotKind === 'lower') {
+    const found = REALITY_DOCK_CASSETTES.find((d) => d.code === value);
+    return found ? found.dockIndex : 0;
+  }
+  if (slotKind === 'upper') return 5;
+  if (slotKind === 'roof') return 6;
+  return 7;
+}
+
+export interface GenieVector {
+  /** Horizontal travel in % of viewport width from bay center to Dock tile */
+  dxPct: number;
+  /** Vertical travel in % of viewport height from bay center down to Dock */
+  dyPct: number;
+  /** Subtle perspective skew angle matching horizontal pull direction */
+  skewDeg: number;
+  /** Dock icon center X% */
+  dockXPct: number;
+}
+
+/**
+ * Computes exact Apple macOS OS X Genie funnel travel vector between a cassette bay's
+ * screen position and its corresponding cassette icon in the bottom macOS Dock.
+ */
+export function computeGenieVector(
+  bayCenterXPct: number,
+  bayCenterYPct: number,
+  dockIndex: number,
+  totalDockItems: number = REALITY_DOCK_CASSETTES.length,
+): GenieVector {
+  const safeCount = Math.max(1, totalDockItems);
+  const clampedIdx = Math.max(0, Math.min(safeCount - 1, dockIndex));
+  // Dock spans centered 26%..74% of viewport width at y = 89%
+  const dockStartX = 27;
+  const dockEndX = 73;
+  const dockXPct =
+    safeCount === 1
+      ? 50
+      : dockStartX + ((dockEndX - dockStartX) * (clampedIdx + 0.5)) / safeCount;
+  const dockYPct = 89;
+
+  const dxPct = Number((dockXPct - bayCenterXPct).toFixed(2));
+  const dyPct = Number(Math.max(14, dockYPct - bayCenterYPct).toFixed(2));
+  const skewDeg = Number(Math.max(-18, Math.min(18, dxPct * 0.28)).toFixed(2));
+
+  return {
+    dxPct,
+    dyPct,
+    skewDeg,
+    dockXPct: Number(dockXPct.toFixed(2)),
+  };
+}
+
+/**
+ * Normalized elevation facade rectangle on the source 16:9 image (0-100%)
+ * with optional CSS perspective tilt so cassettes sit cleanly on 3/4 and straight facades.
+ */
+export interface RealityFacadePlane {
+  /** Which wall side of the house is shown along this primary elevation */
+  wallSide: WallSide;
+  /** Left edge X% on the 16:9 source image */
+  leftPct: number;
+  /** Width % on the 16:9 source image */
+  widthPct: number;
+  /** Top Y% of the Roof Cassette band */
+  roofTopPct: number;
+  /** Height % of the Roof Cassette band */
+  roofHeightPct: number;
+  /** Top Y% of the Upper Clerestory (50×26") band */
+  upperTopPct: number;
+  /** Height % of the Upper Clerestory band */
+  upperHeightPct: number;
+  /** Top Y% of the Lower Wall (50×90"/98") band */
+  lowerTopPct: number;
+  /** Height % of the Lower Wall band */
+  lowerHeightPct: number;
+  /** Top Y% of the Floor Cassette (50" FL) band */
+  floorTopPct: number;
+  /** Height % of the Floor Cassette band */
+  floorHeightPct: number;
+  /** Optional 3D perspective skewY (degrees) matching camera vanishing line */
+  skewYDeg: number;
+  /** Optional subtle perspective Y-rotation (degrees) for 3/4 angled walls */
+  rotateYDeg: number;
+  /** Whether the photo is an elevated aerial view (highlights Roof cassettes prominently) */
+  isAerial?: boolean;
+  /** Whether the photo is twilight/blue-hour (adds warm interior backlit glow to glass/louver bays) */
+  isDusk?: boolean;
+  /** True when the elevation plane locks directly onto the unblurred real architectural photograph */
+  photoLocked?: boolean;
+  /** Exact 4-corner perspective destination quad in 0..100% source 16:9 image space for CSS matrix3d homography */
+  quad?: Quad2D;
+  /** Transform origin for 3D perspective lock (defaults to 'left center') */
+  transformOrigin?: 'left center' | 'right center';
+  /** Optional calibrated adjacent flank wall visible in 3/4 hero views */
+  secondaryPlane?: Omit<RealityFacadePlane, 'secondaryPlane'>;
+}
+
+export interface PresetRealityCapability {
+  presetId: PresetId;
+  photoLabel: string;
+  hasFullOrbitPhotos: boolean;
+  hasDualWallPhoto: boolean;
+  photographedSides: readonly WallSide[];
+}
+
+export function getPresetRealityCapability(presetId: PresetId): PresetRealityCapability {
+  switch (presetId) {
+    case 'base':
+      return {
+        presetId,
+        photoLabel: '360° Photo + 3D',
+        hasFullOrbitPhotos: true,
+        hasDualWallPhoto: true,
+        photographedSides: ['front', 'left', 'rear'],
+      };
+    case 'square-40':
+      return {
+        presetId,
+        photoLabel: 'Dual-Wall + 3D',
+        hasFullOrbitPhotos: false,
+        hasDualWallPhoto: true,
+        photographedSides: ['front', 'left'],
+      };
+    case 'mini':
+    case 'hall':
+      return {
+        presetId,
+        photoLabel: 'Front Photo + 3D',
+        hasFullOrbitPhotos: false,
+        hasDualWallPhoto: false,
+        photographedSides: ['front'],
+      };
+    case 'front':
+    case 'one-piece':
+    default:
+      return {
+        presetId,
+        photoLabel: presetId === 'front' ? 'Front Photo + 3D' : 'Live 3D Sync',
+        hasFullOrbitPhotos: false,
+        hasDualWallPhoto: false,
+        photographedSides: presetId === 'front' ? ['front'] : [],
+      };
+  }
+}
+
+/**
+ * Returns calibrated 4-corner perspective elevation plane bounds for ANY architectural preset
+ * and ANY Reality View orbital station. Returns `null` when inside or when viewing an
+ * unphotographed side (signaling RealityViewport360 to render live WebGL 3D seamlessly).
+ */
+export function getRealityFacadePlane(
+  presetId: PresetId,
+  stationId: string,
+  viewMode: string,
+  activeSideOverride?: WallSide,
+): RealityFacadePlane | null {
+  if (viewMode === 'inside') return null;
+
+  // Base 9×7 Compound — exact 4-corner quads calibrated directly to our 5 verified Kingston photographs.
+  if (presetId === 'base') {
+    const leftFlankPlane: Omit<RealityFacadePlane, 'secondaryPlane'> = {
+      wallSide: 'left',
+      leftPct: 40.8,
+      widthPct: 12.2,
+      roofTopPct: 44.0,
+      roofHeightPct: 3.4,
+      upperTopPct: 47.4,
+      upperHeightPct: 5.5,
+      lowerTopPct: 52.9,
+      lowerHeightPct: 15.8,
+      floorTopPct: 68.7,
+      floorHeightPct: 2.9,
+      skewYDeg: 0,
+      rotateYDeg: 0,
+      photoLocked: true,
+      quad: {
+        tl: [40.8, 46.2],
+        tr: [53.0, 43.2],
+        br: [53.0, 71.8],
+        bl: [41.2, 69.5],
+      },
+    };
+
+    if (viewMode === 'dusk' || stationId === 'hero-0') {
+      const isDusk = viewMode === 'dusk';
+      return {
+        wallSide: 'front',
+        leftPct: 53.0,
+        widthPct: 39.2,
+        roofTopPct: 37.8,
+        roofHeightPct: 3.4,
+        upperTopPct: 41.2,
+        upperHeightPct: 5.5,
+        lowerTopPct: 46.7,
+        lowerHeightPct: 16.0,
+        floorTopPct: 62.7,
+        floorHeightPct: 2.8,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        isDusk,
+        photoLocked: true,
+        quad: {
+          tl: [53.0, 43.2],
+          tr: [92.2, 37.8],
+          br: [91.8, 63.0],
+          bl: [53.0, 71.8],
+        },
+        secondaryPlane: { ...leftFlankPlane, isDusk },
+      };
+    }
+
+    if (stationId === 'front-90') {
+      return {
+        wallSide: 'front',
+        leftPct: 43.1,
+        widthPct: 48.9,
+        roofTopPct: 49.4,
+        roofHeightPct: 4.0,
+        upperTopPct: 53.4,
+        upperHeightPct: 5.4,
+        lowerTopPct: 58.8,
+        lowerHeightPct: 15.6,
+        floorTopPct: 74.4,
+        floorHeightPct: 2.8,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        photoLocked: true,
+        quad: {
+          tl: [43.1, 49.4],
+          tr: [92.0, 49.4],
+          br: [92.0, 76.4],
+          bl: [43.1, 76.4],
+        },
+      };
+    }
+
+    if (stationId === 'rear-180') {
+      return {
+        wallSide: 'rear',
+        leftPct: 12.8,
+        widthPct: 66.1,
+        roofTopPct: 49.0,
+        roofHeightPct: 4.2,
+        upperTopPct: 53.2,
+        upperHeightPct: 8.2,
+        lowerTopPct: 61.4,
+        lowerHeightPct: 26.4,
+        floorTopPct: 87.8,
+        floorHeightPct: 3.4,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        photoLocked: true,
+        quad: {
+          tl: [12.8, 49.0],
+          tr: [78.9, 49.0],
+          br: [78.9, 91.2],
+          bl: [12.8, 91.2],
+        },
+      };
+    }
+
+    if (stationId === 'aerial-270' || viewMode === 'aerial') {
+      return {
+        wallSide: 'rear',
+        leftPct: 5.6,
+        widthPct: 34.4,
+        roofTopPct: 49.8,
+        roofHeightPct: 3.5,
+        upperTopPct: 53.3,
+        upperHeightPct: 4.5,
+        lowerTopPct: 57.8,
+        lowerHeightPct: 12.2,
+        floorTopPct: 70.0,
+        floorHeightPct: 2.5,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        isAerial: true,
+        photoLocked: true,
+        quad: {
+          tl: [5.6, 49.8],
+          tr: [40.0, 52.8],
+          br: [39.6, 72.5],
+          bl: [5.6, 70.0],
+        },
+      };
+    }
+  }
+
+  const side: WallSide = activeSideOverride ?? 'front';
+
+  switch (presetId) {
+    case 'one-piece':
+      return null; // Always rendered cleanly in Live 3D / clean photo toggle
+    case 'mini':
+      if (side !== 'front') return null; // Right/Rear/Left seamlessly render Live 3D elevation
+      return {
+        wallSide: 'front',
+        leftPct: 25.2,
+        widthPct: 49.6,
+        roofTopPct: 23.8,
+        roofHeightPct: 8.2,
+        upperTopPct: 32.0,
+        upperHeightPct: 11.2,
+        lowerTopPct: 43.2,
+        lowerHeightPct: 35.8,
+        floorTopPct: 79.0,
+        floorHeightPct: 3.5,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        isDusk: viewMode === 'dusk',
+        photoLocked: true,
+        quad: {
+          tl: [25.2, 23.8],
+          tr: [74.8, 23.8],
+          br: [74.8, 82.5],
+          bl: [25.2, 82.5],
+        },
+      };
+    case 'front':
+      if (side !== 'front') return null;
+      return {
+        wallSide: 'front',
+        leftPct: 25.0,
+        widthPct: 50.0,
+        roofTopPct: 30.8,
+        roofHeightPct: 6.2,
+        upperTopPct: 37.0,
+        upperHeightPct: 9.0,
+        lowerTopPct: 46.0,
+        lowerHeightPct: 32.0,
+        floorTopPct: 78.0,
+        floorHeightPct: 2.5,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        isDusk: viewMode === 'dusk',
+        photoLocked: true,
+        quad: {
+          tl: [25.0, 30.8],
+          tr: [75.0, 30.8],
+          br: [75.0, 80.5],
+          bl: [25.0, 80.5],
+        },
+      };
+    case 'hall':
+      if (side !== 'front') return null; // Right/Rear/Left seamlessly render Live 3D elevation
+      return {
+        wallSide: 'front',
+        leftPct: 17.7,
+        widthPct: 64.6,
+        roofTopPct: 25.4,
+        roofHeightPct: 8.6,
+        upperTopPct: 34.0,
+        upperHeightPct: 9.2,
+        lowerTopPct: 43.2,
+        lowerHeightPct: 31.6,
+        floorTopPct: 74.8,
+        floorHeightPct: 2.8,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        isDusk: viewMode === 'dusk',
+        photoLocked: true,
+        quad: {
+          tl: [17.7, 25.4],
+          tr: [82.3, 25.4],
+          br: [82.3, 77.6],
+          bl: [17.7, 77.6],
+        },
+      };
+    case 'square-40':
+    default:
+      if (side !== 'front') return null; // Right/Rear/Left seamlessly render Live 3D elevation
+      return {
+        wallSide: 'front',
+        leftPct: 50.4,
+        widthPct: 33.8,
+        roofTopPct: 21.8,
+        roofHeightPct: 6.0,
+        upperTopPct: 27.8,
+        upperHeightPct: 9.2,
+        lowerTopPct: 37.0,
+        lowerHeightPct: 41.2,
+        floorTopPct: 78.2,
+        floorHeightPct: 3.6,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        isDusk: viewMode === 'dusk',
+        photoLocked: true,
+        quad: {
+          tl: [50.4, 21.8],
+          tr: [84.2, 34.4],
+          br: [83.6, 71.8],
+          bl: [50.4, 81.8],
+        },
+        secondaryPlane: {
+          wallSide: 'left',
+          leftPct: 17.6,
+          widthPct: 32.8,
+          roofTopPct: 21.8,
+          roofHeightPct: 6.0,
+          upperTopPct: 27.8,
+          upperHeightPct: 9.2,
+          lowerTopPct: 37.0,
+          lowerHeightPct: 41.2,
+          floorTopPct: 78.2,
+          floorHeightPct: 3.6,
+          skewYDeg: 0,
+          rotateYDeg: 0,
+          isDusk: viewMode === 'dusk',
+          photoLocked: true,
+          quad: {
+            tl: [17.6, 33.4],
+            tr: [50.4, 21.8],
+            br: [50.4, 81.8],
+            bl: [18.0, 71.0],
+          },
+        },
+      };
+  }
+}
+
+/**
+ * Keeps upperWalls, roofBays, and floorBays 100% length-synchronized whenever
+ * a configuration is resized or loaded from a legacy payload.
+ */
+export function syncAllCassetteArrays(config: ConfigState): {
+  upperWalls: Record<WallSide, UpperBayType[]>;
+  roofBays: RoofBayType[];
+  floorBays: FloorBayType[];
+} {
+  return {
+    upperWalls: normalizeUpperWalls(config.walls, config.upperWalls),
+    roofBays: normalizeRoofBays(config.walls.front.length, config.roofBays),
+    floorBays: normalizeFloorBays(config.walls.front.length, config.floorBays),
+  };
+}

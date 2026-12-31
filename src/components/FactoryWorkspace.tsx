@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
@@ -6,6 +6,8 @@ import {
   Factory,
   FileText,
   GanttChart,
+  Image as ImageIcon,
+  Mail,
   Pause,
   Play,
   Plus,
@@ -14,6 +16,7 @@ import {
   Shield,
   Sliders,
   Trash2,
+  TrendingDown,
   Truck,
   UserPlus,
   Users,
@@ -26,17 +29,20 @@ import {
   generateShippingManifestText,
 } from '../lib/factoryState';
 import { FactoryApiPayload, StaffRole, StaffUser } from '../lib/apiClient';
+import { JamaicaMaterialItem } from '../lib/jamaicaMarketPricing';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 import { FactoryDigitalTwin3D } from './FactoryDigitalTwin3D';
 import { AdminSiteSettingsPanel } from './AdminSiteSettingsPanel';
+import { AdminJamaicaMaterialsPanel } from './AdminJamaicaMaterialsPanel';
 
-export type StaffSectionTab = 'twin' | 'ops' | 'requisitions' | 'team' | 'settings';
+export type StaffSectionTab = 'twin' | 'ops' | 'requisitions' | 'materials' | 'team' | 'settings';
 
 interface FactoryWorkspaceProps {
   activeSection: StaffSectionTab;
   onChangeSection: (section: StaffSectionTab) => void;
   currentUser: StaffUser;
   siteSettings: SiteSettings;
+  baseSiteSettings?: SiteSettings;
   factoryState: FactoryApiPayload;
   busy?: boolean;
   onToggleCnc: () => Promise<void>;
@@ -64,6 +70,13 @@ interface FactoryWorkspaceProps {
   }) => Promise<void>;
   onDeleteStaffMember: (staffId: number) => Promise<void>;
   onSaveSiteSettings: (next: Partial<SiteSettings>) => Promise<void>;
+  onCreateMaterial: (payload: Omit<JamaicaMaterialItem, 'id' | 'updatedAt'>) => Promise<void>;
+  onUpdateMaterial: (
+    materialId: string,
+    patch: Partial<Omit<JamaicaMaterialItem, 'id' | 'sku' | 'updatedAt'>>,
+  ) => Promise<void>;
+  onDeleteMaterial: (materialId: string) => Promise<void>;
+  onResetMaterials: () => Promise<void>;
 }
 
 const ORDER_STAGES = [
@@ -73,11 +86,15 @@ const ORDER_STAGES = [
   'On-Site Bolt Assembly',
 ] as const;
 
+const FIELD_CLASS =
+  'w-full px-3.5 py-2 text-xs rounded-2xl bg-[#F7F8F7] border border-[#E3E5E2] text-[#131314] focus:outline-none focus:bg-white focus:border-[#131314] transition-colors';
+
 export function FactoryWorkspace({
   activeSection,
   onChangeSection,
   currentUser,
   siteSettings,
+  baseSiteSettings,
   factoryState,
   busy = false,
   onToggleCnc,
@@ -91,6 +108,10 @@ export function FactoryWorkspace({
   onCreateStaffMember,
   onDeleteStaffMember,
   onSaveSiteSettings,
+  onCreateMaterial,
+  onUpdateMaterial,
+  onDeleteMaterial,
+  onResetMaterials,
 }: FactoryWorkspaceProps) {
   const [selectedBay, setSelectedBay] = useState<FactoryBayId | 'all'>('all');
   const [shiftFilter, setShiftFilter] = useState<'All' | 'Shift A' | 'Shift B'>('All');
@@ -98,20 +119,17 @@ export function FactoryWorkspace({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Create Work Order inline state
   const [showNewWo, setShowNewWo] = useState(false);
   const [woTitle, setWoTitle] = useState('');
   const [woClient, setWoClient] = useState('');
   const [woParish, setWoParish] = useState<string>(siteSettings.defaultRegion);
   const [woCount, setWoCount] = useState(14);
 
-  // Requisitions Desk state
   const [selectedOrderId, setSelectedOrderId] = useState<string>(
     factoryState.orders[0]?.id ?? '',
   );
   const [replyDraft, setReplyDraft] = useState('');
 
-  // Team & Access Management (Admin only)
   const [staffName, setStaffName] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffTitle, setStaffTitle] = useState('CNC & Bay Operator');
@@ -137,6 +155,27 @@ export function FactoryWorkspace({
     (b) => shiftFilter === 'All' || b.shift === shiftFilter,
   );
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '1') onChangeSection('twin');
+      else if (e.key === '2') onChangeSection('ops');
+      else if (e.key === '3') onChangeSection('requisitions');
+      else if (e.key === '4') onChangeSection('materials');
+      else if (e.key === '5' && currentUser.role === 'admin') onChangeSection('team');
+      else if (e.key === '6' && currentUser.role === 'admin') onChangeSection('settings');
+      else if (e.key.toLowerCase() === 'c') {
+        void onToggleCnc();
+      } else if (e.key.toLowerCase() === 'n' && activeSection === 'ops') {
+        setShowNewWo((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeSection, currentUser.role, onChangeSection, onToggleCnc]);
+
   const runSafe = async (fn: () => Promise<void>, successText?: string) => {
     setActionError(null);
     try {
@@ -159,7 +198,7 @@ export function FactoryWorkspace({
   };
 
   const handleDownloadManifest = (batch: FactoryBatch) => {
-    const txt = generateShippingManifestText(batch);
+    const txt = generateShippingManifestText(batch, siteSettings);
     const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -212,20 +251,37 @@ export function FactoryWorkspace({
   };
 
   return (
-    <section className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8 py-7 space-y-6">
-      {/* Staff Executive Header Strip */}
-      <div className="bg-white border border-[#E6E2D8] px-6 py-5 flex flex-wrap items-center justify-between gap-4">
+    <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-7 space-y-6">
+      {/* Google Carbon Executive Header Strip */}
+      <div className="bg-white border border-[#E3E5E2] rounded-[28px] px-6 py-5 flex flex-wrap items-center justify-between gap-4 shadow-[0_12px_36px_-24px_rgba(19,19,20,0.08)]">
         <div>
-          <p className="font-mono text-xs text-[#6B665E]">
-            {siteSettings.studioName} · {siteSettings.millName} · Signed in as {currentUser.fullName} ({currentUser.role}) · Sync {factoryState.lastSyncedAt}
+          <p className="font-mono text-[11px] text-[#8F5B30]">
+            {siteSettings.studioName} · {siteSettings.millName} · {currentUser.fullName} ({currentUser.role}) · Sync {factoryState.lastSyncedAt}
           </p>
-          <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#141311] mt-0.5">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#131314] tracking-tight mt-0.5">
             Factory Operations &amp; Administration
           </h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#5F6368]">
+            <span className="inline-flex items-center gap-1.5 text-[#1F6E43] font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1F6E43]" aria-hidden="true" />
+              {factoryState.cncRunning ? 'CNC In Tolerance' : 'CNC Paused'}
+            </span>
+            {lumberLow && (
+              <span className="inline-flex items-center gap-1.5 text-[#8F5B30] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#8F5B30]" aria-hidden="true" />
+                2×4 Low Stock
+              </span>
+            )}
+            <span className="hidden md:inline text-[#5F6368]">
+              Keys: <kbd className="px-1.5 py-0.5 rounded-md bg-[#EFF1EE] text-[#131314]">1–6</kbd> views ·{' '}
+              <kbd className="px-1.5 py-0.5 rounded-md bg-[#EFF1EE] text-[#131314]">C</kbd> CNC ·{' '}
+              <kbd className="px-1.5 py-0.5 rounded-md bg-[#EFF1EE] text-[#131314]">N</kbd> work order
+            </span>
+          </div>
         </div>
 
         <div
-          className="flex flex-wrap items-center gap-1 bg-[#F2EFE8] p-1"
+          className="flex flex-wrap items-center gap-1 bg-[#EFF1EE] p-1 rounded-full border border-[#E3E5E2]"
           role="tablist"
           aria-label="Administration sections"
         >
@@ -234,10 +290,10 @@ export function FactoryWorkspace({
             role="tab"
             aria-selected={activeSection === 'twin'}
             onClick={() => onChangeSection('twin')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
               activeSection === 'twin'
-                ? 'bg-[#141311] text-[#FAF9F6]'
-                : 'text-[#524E48] hover:text-[#141311]'
+                ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                : 'text-[#5F6368] hover:text-[#131314]'
             }`}
           >
             <Factory className="w-3.5 h-3.5" aria-hidden="true" />
@@ -248,10 +304,10 @@ export function FactoryWorkspace({
             role="tab"
             aria-selected={activeSection === 'ops'}
             onClick={() => onChangeSection('ops')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
               activeSection === 'ops'
-                ? 'bg-[#141311] text-[#FAF9F6]'
-                : 'text-[#524E48] hover:text-[#141311]'
+                ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                : 'text-[#5F6368] hover:text-[#131314]'
             }`}
           >
             <GanttChart className="w-3.5 h-3.5" aria-hidden="true" />
@@ -262,14 +318,28 @@ export function FactoryWorkspace({
             role="tab"
             aria-selected={activeSection === 'requisitions'}
             onClick={() => onChangeSection('requisitions')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
               activeSection === 'requisitions'
-                ? 'bg-[#141311] text-[#FAF9F6]'
-                : 'text-[#524E48] hover:text-[#141311]'
+                ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                : 'text-[#5F6368] hover:text-[#131314]'
             }`}
           >
             <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
             Requisitions ({factoryState.orders.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === 'materials'}
+            onClick={() => onChangeSection('materials')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+              activeSection === 'materials'
+                ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                : 'text-[#5F6368] hover:text-[#131314]'
+            }`}
+          >
+            <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
+            JM Market
           </button>
           {currentUser.role === 'admin' && (
             <>
@@ -278,24 +348,24 @@ export function FactoryWorkspace({
                 role="tab"
                 aria-selected={activeSection === 'team'}
                 onClick={() => onChangeSection('team')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
                   activeSection === 'team'
-                    ? 'bg-[#141311] text-[#FAF9F6]'
-                    : 'text-[#524E48] hover:text-[#141311]'
+                    ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                    : 'text-[#5F6368] hover:text-[#131314]'
                 }`}
               >
                 <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                Team &amp; Access ({factoryState.staffUsers.length})
+                Team ({factoryState.staffUsers.length})
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeSection === 'settings'}
                 onClick={() => onChangeSection('settings')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
                   activeSection === 'settings'
-                    ? 'bg-[#141311] text-[#FAF9F6]'
-                    : 'text-[#524E48] hover:text-[#141311]'
+                    ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                    : 'text-[#5F6368] hover:text-[#131314]'
                 }`}
               >
                 <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
@@ -309,7 +379,7 @@ export function FactoryWorkspace({
       {statusNotice && (
         <div
           role="status"
-          className="bg-[#15372C] text-[#FAF9F6] px-4 py-2.5 text-xs flex items-center justify-between gap-3"
+          className="bg-[#E7F4EC] border border-[#C3E2CF] text-[#1F6E43] rounded-2xl px-4 py-3 text-xs flex items-center justify-between gap-3"
         >
           <span>{statusNotice}</span>
           <button type="button" onClick={() => setStatusNotice(null)} className="underline cursor-pointer">
@@ -321,7 +391,7 @@ export function FactoryWorkspace({
       {actionError && (
         <div
           role="alert"
-          className="bg-[#FEF2F2] border border-[#FECACA] text-[#9A3412] px-4 py-2.5 text-xs flex items-center justify-between gap-3"
+          className="bg-[#FCECEC] border border-[#F3C8C5] text-[#B3261E] rounded-2xl px-4 py-3 text-xs flex items-center justify-between gap-3"
         >
           <span>{actionError}</span>
           <button type="button" onClick={() => setActionError(null)} className="underline cursor-pointer">
@@ -330,28 +400,28 @@ export function FactoryWorkspace({
         </div>
       )}
 
-      {/* === TAB 1: 3D DIGITAL TWIN === */}
+      {/* === TAB 1: PHOTOREALISTIC 3D DIGITAL TWIN === */}
       {activeSection === 'twin' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 border border-[#E6E2D8] bg-white">
-          <div className="lg:col-span-8 flex flex-col">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <div className="lg:col-span-8 flex flex-col rounded-[28px] overflow-hidden border border-[#E3E5E2] bg-white shadow-[0_20px_54px_-28px_rgba(19,19,20,0.1)]">
             <FactoryDigitalTwin3D
               selectedBay={selectedBay}
               onSelectBay={setSelectedBay}
               cncRunning={factoryState.cncRunning}
             />
 
-            <div className="border-t border-[#E6E2D8] bg-[#FAF9F6] p-4 grid grid-cols-2 sm:grid-cols-4 gap-4 font-mono text-xs tabular-nums">
+            <div className="border-t border-[#E3E5E2] bg-[#F7F8F7] px-5 py-4 grid grid-cols-2 sm:grid-cols-4 gap-4 font-mono text-xs tabular-nums">
               <div>
-                <span className="block text-[11px] text-[#6B665E]">Groove Depth (Bay 02)</span>
-                <span className="text-sm font-medium text-[#141311]">0.502 in (±0.015)</span>
+                <span className="block text-[11px] text-[#5F6368]">Groove Depth (Bay 02)</span>
+                <span className="text-sm font-semibold text-[#131314]">0.502 in (±0.015)</span>
               </div>
               <div>
-                <span className="block text-[11px] text-[#6B665E]">Edge-Bolt Alignment</span>
-                <span className="text-sm font-medium text-[#141311]">±0.020 in · M12</span>
+                <span className="block text-[11px] text-[#5F6368]">Edge-Bolt Alignment</span>
+                <span className="text-sm font-semibold text-[#131314]">±0.020 in · M12</span>
               </div>
               <div>
-                <span className="block text-[11px] text-[#6B665E]">CNC Spindle / Feed</span>
-                <span className="text-sm font-medium text-[#141311]">
+                <span className="block text-[11px] text-[#5F6368]">CNC Spindle / Feed</span>
+                <span className="text-sm font-semibold text-[#131314]">
                   {factoryState.cncRunning
                     ? `${factoryState.cncSpindleRpm.toLocaleString()} RPM · ${factoryState.cncFeedRateMMin} m/m`
                     : 'Paused (Hold)'}
@@ -362,17 +432,17 @@ export function FactoryWorkspace({
                   type="button"
                   disabled={busy}
                   onClick={() => runSafe(onToggleCnc, 'Updated Bay 02 CNC router state.')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#141311] text-[#141311] hover:bg-[#141311] hover:text-[#FAF9F6] transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {factoryState.cncRunning ? (
                     <>
                       <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                      Pause CNC Router
+                      Pause CNC
                     </>
                   ) : (
                     <>
                       <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                      Resume CNC Router
+                      Resume CNC
                     </>
                   )}
                 </button>
@@ -380,28 +450,30 @@ export function FactoryWorkspace({
             </div>
           </div>
 
-          <aside className="lg:col-span-4 bg-[#14171A] text-[#F5F3EE] p-5 flex flex-col justify-between gap-6">
+          <aside className="lg:col-span-4 bg-white border border-[#E3E5E2] rounded-[28px] p-6 flex flex-col justify-between gap-6 shadow-[0_20px_54px_-28px_rgba(19,19,20,0.08)]">
             <div className="space-y-6">
-              <div className="pb-4 border-b border-white/10">
-                <p className="font-mono text-xs tracking-wide text-[#CBD5E1] uppercase">
-                  {siteSettings.brandName} / {siteSettings.studioName}
+              <div className="pb-4 border-b border-[#E3E5E2]">
+                <p className="font-mono text-[10px] tracking-[0.14em] text-[#8F5B30] uppercase">
+                  {siteSettings.brandName} · {siteSettings.millName}
                 </p>
-                <p className="text-xs text-[#94A3B8] mt-0.5">
-                  CNC Router: {factoryState.cncRunning ? 'Running · Within Spec' : 'Paused by Operator'}
+                <p className="font-display text-lg font-semibold text-[#131314] mt-0.5">
+                  CNC Router: {factoryState.cncRunning ? 'Running · In Tolerance' : 'Operator Hold'}
                 </p>
               </div>
 
               <div>
-                <p className="font-mono text-[11px] text-[#94A3B8] mb-2.5">LIVE MILL INVENTORY</p>
-                <ul className="space-y-2 text-xs font-mono tabular-nums">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368] mb-3">
+                  Live Mill Inventory
+                </p>
+                <ul className="space-y-2.5 text-xs font-mono tabular-nums">
                   {factoryState.inventory.map((inv) => (
                     <li key={inv.id} className="flex items-baseline justify-between gap-2">
-                      <span className="text-[#CBD5E1] truncate">{inv.name}</span>
+                      <span className="text-[#131314] truncate">{inv.name}</span>
                       <span
                         className={
                           inv.onHandQty < inv.reorderThreshold
-                            ? 'text-[#FBBF24] shrink-0'
-                            : 'text-[#F8FAFC] shrink-0'
+                            ? 'text-[#8F5B30] font-semibold shrink-0'
+                            : 'text-[#5F6368] shrink-0'
                         }
                       >
                         {inv.onHandQty.toLocaleString()} / {inv.requiredQty.toLocaleString()}
@@ -412,23 +484,31 @@ export function FactoryWorkspace({
               </div>
 
               <div>
-                <p className="font-mono text-[11px] text-[#94A3B8] mb-2.5">ACTIVE MILL BATCHES</p>
-                <div className="space-y-2.5">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368] mb-3">
+                  Active Mill Batches
+                </p>
+                <div className="space-y-3">
                   {factoryState.batches.slice(0, 3).map((b) => (
-                    <div key={b.id} className="bg-white/5 border border-white/10 p-3 space-y-2">
+                    <div
+                      key={b.id}
+                      className="bg-[#EFF1EE] rounded-[20px] p-4 space-y-2"
+                    >
                       <div className="flex items-baseline justify-between gap-2 text-xs">
-                        <span className="font-mono font-medium text-white">
+                        <span className="font-mono font-semibold text-[#131314]">
                           {b.id} · {b.clientName}
                         </span>
-                        <span className="font-mono text-[11px] text-[#CBD5E1] tabular-nums">
+                        <span className="font-mono text-[11px] text-[#1F6E43] font-semibold tabular-nums">
                           {b.progressPct}%
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#94A3B8] font-mono">
+                      <p className="text-[11px] text-[#5F6368] font-mono">
                         {FACTORY_BAYS[b.bay].code} · {b.cassetteCount} cassettes · {b.status}
                       </p>
-                      <div className="w-full h-1 bg-white/10 overflow-hidden">
-                        <div className="h-full bg-[#34D399]" style={{ width: `${b.progressPct}%` }} />
+                      <div className="w-full h-1.5 rounded-full bg-[#DCE0DC] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#131314]"
+                          style={{ width: `${b.progressPct}%` }}
+                        />
                       </div>
                       <div className="flex items-center justify-between pt-1">
                         <button
@@ -436,14 +516,14 @@ export function FactoryWorkspace({
                           onClick={() =>
                             runSafe(() => onAdvanceBatch(b.id), `Advanced batch ${b.id} to next bay.`)
                           }
-                          className="font-mono text-[11px] text-[#E2E8F0] hover:text-white underline cursor-pointer"
+                          className="font-mono text-[11px] font-semibold text-[#131314] hover:text-[#8F5B30] cursor-pointer"
                         >
                           Advance Stage →
                         </button>
                         <button
                           type="button"
                           onClick={() => setManifestBatch(b)}
-                          className="font-mono text-[11px] text-[#94A3B8] hover:text-white cursor-pointer"
+                          className="font-mono text-[11px] text-[#5F6368] hover:text-[#131314] cursor-pointer"
                         >
                           Manifest
                         </button>
@@ -454,33 +534,35 @@ export function FactoryWorkspace({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-white/10 space-y-2">
-              <p className="font-mono text-[11px] text-[#94A3B8]">JMD DISPATCH CONTROLS</p>
+            <div className="pt-4 border-t border-[#E3E5E2] space-y-2.5">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                {siteSettings.currencyCode} Dispatch Controls
+              </p>
               <button
                 type="button"
                 onClick={() =>
-                  runSafe(onSyncDispatch, 'Synced Bay 01–04 schedules with JMD Dispatch.')
+                  runSafe(onSyncDispatch, `Synced Bay 01–04 schedules with ${siteSettings.millName}.`)
                 }
-                className="w-full py-2.5 px-3 bg-[#FAF9F6] text-[#141311] text-xs font-medium hover:bg-white transition-colors cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-full bg-[#131314] text-[#F2F3F1] text-xs font-semibold hover:bg-[#282A2C] transition-colors cursor-pointer"
               >
-                Sync to JMD Dispatch
+                Sync Mill Dispatch
               </button>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedBay('bay-04')}
-                  className="py-2 px-2.5 text-xs border border-white/20 text-[#E2E8F0] hover:border-white cursor-pointer"
+                  className="py-2 px-3 rounded-full text-xs font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer"
                 >
-                  Inspect Bay 04 QC
+                  Inspect Bay 04
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     if (factoryState.batches[0]) setManifestBatch(factoryState.batches[0]);
                   }}
-                  className="py-2 px-2.5 text-xs border border-white/20 text-[#E2E8F0] hover:border-white cursor-pointer"
+                  className="py-2 px-3 rounded-full text-xs font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer"
                 >
-                  Generate Manifest
+                  Manifest
                 </button>
               </div>
             </div>
@@ -492,40 +574,74 @@ export function FactoryWorkspace({
       {activeSection === 'ops' && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-[#E6E2D8] p-5">
-              <p className="font-mono text-[11px] text-[#6B665E]">CASSETTES IN PRODUCTION</p>
-              <p className="font-mono text-3xl font-medium text-[#141311] tabular-nums mt-1">
+            <div className="bg-white border border-[#E3E5E2] rounded-[24px] p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                  Cassettes in Mill
+                </p>
+                <span className="text-[10px] font-mono text-[#5F6368]">Active</span>
+              </div>
+              <p className="font-mono text-3xl font-semibold text-[#131314] tabular-nums mt-1.5">
                 {totalCassettesInMill}
               </p>
-              <p className="text-xs text-[#6B665E] mt-1">
+              <p className="text-xs text-[#5F6368] mt-1">
                 Across {factoryState.batches.filter((b) => b.status !== 'Dispatched').length} active batches
               </p>
             </div>
-            <div className="bg-white border border-[#E6E2D8] p-5">
-              <p className="font-mono text-[11px] text-[#6B665E]">CNC ROUTER UTILIZATION</p>
-              <p className="font-mono text-3xl font-medium text-[#141311] tabular-nums mt-1">
+            <div className="bg-white border border-[#E3E5E2] rounded-[24px] p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                  Bay 02 CNC Load
+                </p>
+                <span
+                  className={`text-[10px] font-mono font-semibold ${
+                    factoryState.cncRunning ? 'text-[#1F6E43]' : 'text-[#8F5B30]'
+                  }`}
+                >
+                  {factoryState.cncRunning ? 'Running' : 'Paused'}
+                </span>
+              </div>
+              <p className="font-mono text-3xl font-semibold text-[#131314] tabular-nums mt-1.5">
                 {factoryState.cncRunning ? '88%' : '0%'}
               </p>
-              <p className="text-xs text-[#15372C] mt-1">
-                {factoryState.cncRunning ? 'Bay 02 milling 1/2" grooves' : 'Router paused'}
+              <p className="text-xs text-[#1F6E43] mt-1">
+                {factoryState.cncRunning ? '0.502" dado grooves in tolerance' : 'Press C to resume spindle'}
               </p>
             </div>
-            <div className="bg-white border border-[#E6E2D8] p-5">
-              <p className="font-mono text-[11px] text-[#6B665E]">2×4 LUMBER STOCK</p>
+            <div className="bg-white border border-[#E3E5E2] rounded-[24px] p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                  2×4 Lumber Stock
+                </p>
+                <span
+                  className={`text-[10px] font-mono font-semibold ${
+                    lumberLow ? 'text-[#8F5B30]' : 'text-[#1F6E43]'
+                  }`}
+                >
+                  {lumberLow ? 'Low Stock' : 'Nominal'}
+                </span>
+              </div>
               <p
-                className={`font-mono text-3xl font-medium tabular-nums mt-1 ${
-                  lumberLow ? 'text-[#B45309]' : 'text-[#141311]'
+                className={`font-mono text-3xl font-semibold tabular-nums mt-1.5 ${
+                  lumberLow ? 'text-[#8F5B30]' : 'text-[#131314]'
                 }`}
               >
                 {lumberItem?.onHandQty.toLocaleString() ?? 0}
               </p>
-              <p className="text-xs text-[#6B665E] mt-1">
+              <p className="text-xs text-[#5F6368] mt-1">
                 {lumberLow ? 'Below 1,500 stick threshold' : 'Above reorder threshold'}
               </p>
             </div>
-            <div className="bg-white border border-[#E6E2D8] p-5">
-              <p className="font-mono text-[11px] text-[#6B665E]">PENDING DISPATCH VALUE</p>
-              <p className="font-mono text-2xl sm:text-3xl font-medium text-[#141311] tabular-nums mt-1">
+            <div className="bg-white border border-[#E3E5E2] rounded-[24px] p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                  Pending Dispatch
+                </p>
+                <span className="text-[10px] font-mono text-[#5F6368]">
+                  {siteSettings.currencyCode}
+                </span>
+              </div>
+              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#131314] tabular-nums mt-1.5">
                 {formatMoney(
                   factoryState.batches
                     .filter((b) => b.status !== 'Dispatched')
@@ -533,29 +649,31 @@ export function FactoryWorkspace({
                   siteSettings,
                 )}
               </p>
-              <p className="text-xs text-[#6B665E] mt-1">{siteSettings.millName} ex-factory</p>
+              <p className="text-xs text-[#5F6368] mt-1">{siteSettings.millName} ex-factory</p>
             </div>
           </div>
 
-          <div className="bg-white border border-[#E6E2D8] p-5 space-y-4">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-serif text-xl font-medium text-[#141311]">
+                <h2 className="font-display text-xl font-semibold text-[#131314]">
                   Live Bay Production Schedule (06:00 – 18:00 EST)
                 </h2>
-                <p className="text-xs text-[#6B665E]">
-                  Advance any batch through Bays 01–04 or release completed builds to dispatch.
+                <p className="text-xs text-[#5F6368]">
+                  Zero-lag bay progression across Bays 01–04. Press N to queue a new work order.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center bg-[#F2EFE8] p-0.5 text-xs">
+                <div className="flex items-center bg-[#EFF1EE] p-1 rounded-full border border-[#E3E5E2] text-xs">
                   {(['All', 'Shift A', 'Shift B'] as const).map((sh) => (
                     <button
                       key={sh}
                       type="button"
                       onClick={() => setShiftFilter(sh)}
-                      className={`px-2.5 py-1 cursor-pointer whitespace-nowrap ${
-                        shiftFilter === sh ? 'bg-[#141311] text-[#FAF9F6]' : 'text-[#524E48]'
+                      className={`px-3 py-1 rounded-full cursor-pointer whitespace-nowrap transition-colors ${
+                        shiftFilter === sh
+                          ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                          : 'text-[#5F6368] hover:text-[#131314]'
                       }`}
                     >
                       {sh}
@@ -565,15 +683,15 @@ export function FactoryWorkspace({
                 <button
                   type="button"
                   onClick={() => setShowNewWo((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#15372C] text-[#FAF9F6] hover:bg-[#0F2A22] cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  Create Work Order
+                  New Work Order
                 </button>
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#DBD6CA] text-[#141311] hover:border-[#141311] cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   Export CSV
@@ -584,10 +702,10 @@ export function FactoryWorkspace({
             {showNewWo && (
               <form
                 onSubmit={handleSubmitWorkOrder}
-                className="bg-[#FAF9F6] border border-[#E6E2D8] p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
+                className="bg-[#EFF1EE] rounded-[22px] p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
               >
                 <div className="sm:col-span-2">
-                  <label htmlFor="wo-title" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                  <label htmlFor="wo-title" className="block font-mono text-[11px] text-[#5F6368] mb-1">
                     Batch / Model Description
                   </label>
                   <input
@@ -597,11 +715,11 @@ export function FactoryWorkspace({
                     value={woTitle}
                     onChange={(e) => setWoTitle(e.target.value)}
                     placeholder="e.g. Mini Studio (14 wall + 12 roof)"
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-[#DBD6CA]"
+                    className="w-full px-3.5 py-2 text-xs rounded-2xl bg-white border border-[#E3E5E2] text-[#131314] focus:outline-none focus:border-[#131314]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="wo-client" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                  <label htmlFor="wo-client" className="block font-mono text-[11px] text-[#5F6368] mb-1">
                     Client Name
                   </label>
                   <input
@@ -610,29 +728,29 @@ export function FactoryWorkspace({
                     value={woClient}
                     onChange={(e) => setWoClient(e.target.value)}
                     placeholder="Client / Yard"
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-[#DBD6CA]"
+                    className="w-full px-3.5 py-2 text-xs rounded-2xl bg-white border border-[#E3E5E2] text-[#131314] focus:outline-none focus:border-[#131314]"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label htmlFor="wo-parish" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                    <label htmlFor="wo-parish" className="block font-mono text-[11px] text-[#5F6368] mb-1">
                       Parish
                     </label>
-                      <select
-                        id="wo-parish"
-                        value={woParish}
-                        onChange={(e) => setWoParish(e.target.value)}
-                        className="w-full px-2 py-1.5 text-xs bg-white border border-[#DBD6CA]"
-                      >
-                        {siteSettings.regionsList.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
+                    <select
+                      id="wo-parish"
+                      value={woParish}
+                      onChange={(e) => setWoParish(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-2xl bg-white border border-[#E3E5E2] text-[#131314]"
+                    >
+                      {siteSettings.regionsList.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
-                    <label htmlFor="wo-count" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                    <label htmlFor="wo-count" className="block font-mono text-[11px] text-[#5F6368] mb-1">
                       Units
                     </label>
                     <input
@@ -642,13 +760,13 @@ export function FactoryWorkspace({
                       max={200}
                       value={woCount}
                       onChange={(e) => setWoCount(Number(e.target.value))}
-                      className="w-full px-2 py-1.5 text-xs bg-white border border-[#DBD6CA] font-mono"
+                      className="w-full px-2.5 py-2 text-xs rounded-2xl bg-white border border-[#E3E5E2] font-mono text-[#131314]"
                     />
                   </div>
                 </div>
                 <button
                   type="submit"
-                  className="py-2 px-3 bg-[#141311] text-[#FAF9F6] text-xs font-medium hover:bg-[#15372C] cursor-pointer"
+                  className="py-2.5 px-4 rounded-full bg-[#131314] text-[#F2F3F1] text-xs font-semibold hover:bg-[#282A2C] cursor-pointer"
                 >
                   Queue in Bay 01
                 </button>
@@ -657,7 +775,7 @@ export function FactoryWorkspace({
 
             <div className="overflow-x-auto">
               <div className="min-w-[700px] space-y-2">
-                <div className="grid grid-cols-12 text-[11px] font-mono text-[#6B665E] border-b border-[#EFECE4] pb-1.5">
+                <div className="grid grid-cols-12 text-[11px] font-mono text-[#5F6368] border-b border-[#E3E5E2] pb-2">
                   <span className="col-span-3">Station</span>
                   <div className="col-span-9 grid grid-cols-6">
                     <span>06:00</span>
@@ -675,15 +793,15 @@ export function FactoryWorkspace({
                   return (
                     <div
                       key={bayId}
-                      className="grid grid-cols-12 items-center py-2 border-b border-[#F2EFE8] gap-2"
+                      className="grid grid-cols-12 items-center py-2.5 border-b border-[#EFF1EE] gap-2"
                     >
                       <div className="col-span-3">
-                        <p className="font-mono text-xs font-medium text-[#141311]">
+                        <p className="font-mono text-xs font-semibold text-[#131314]">
                           {bayInfo.code} · {bayInfo.shortName}
                         </p>
-                        <p className="text-[11px] text-[#6B665E]">{bayInfo.tolerance}</p>
+                        <p className="text-[11px] text-[#5F6368]">{bayInfo.tolerance}</p>
                       </div>
-                      <div className="col-span-9 relative h-11 bg-[#FAF9F6] border border-[#EFECE4]">
+                      <div className="col-span-9 relative h-12 rounded-2xl bg-[#F7F8F7] border border-[#E3E5E2]">
                         {bayBatches.map((batch) => {
                           const leftPct = Math.max(0, Math.min(82, ((batch.startHour - 6) / 12) * 100));
                           const widthPct = Math.max(
@@ -702,15 +820,15 @@ export function FactoryWorkspace({
                               }
                               title={`Click to advance ${batch.id} to next bay`}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              className={`absolute top-1 bottom-1 px-2 text-left overflow-hidden flex flex-col justify-center cursor-pointer transition-colors ${
+                              className={`absolute top-1 bottom-1 px-3 rounded-xl text-left overflow-hidden flex flex-col justify-center cursor-pointer transition-colors ${
                                 batch.status === 'Dispatched'
-                                  ? 'bg-[#6B665E] text-white'
+                                  ? 'bg-[#5F6368] text-white'
                                   : batch.status === 'Ready to Dispatch'
-                                    ? 'bg-[#15372C] text-[#FAF9F6]'
-                                    : 'bg-[#141311] text-[#FAF9F6] hover:bg-[#15372C]'
+                                    ? 'bg-[#1F6E43] text-white'
+                                    : 'bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C]'
                               }`}
                             >
-                              <span className="font-mono text-[10px] font-medium truncate">
+                              <span className="font-mono text-[10px] font-semibold truncate">
                                 {batch.id} · {batch.title}
                               </span>
                               <span className="font-mono text-[9px] opacity-80 truncate">
@@ -728,37 +846,37 @@ export function FactoryWorkspace({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 bg-white border border-[#E6E2D8] p-5 space-y-3">
-              <h2 className="font-serif text-lg font-medium text-[#141311]">
+            <div className="lg:col-span-6 bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-3">
+              <h2 className="font-display text-lg font-semibold text-[#131314]">
                 Raw Material Inventory &amp; Reorder
               </h2>
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-[#E6E2D8] font-mono text-[11px] text-[#6B665E]">
+                  <tr className="border-b border-[#E3E5E2] font-mono text-[11px] text-[#5F6368]">
                     <th className="py-2 pr-2 font-medium">Material</th>
                     <th className="py-2 pr-2 font-medium text-right">On Hand</th>
                     <th className="py-2 font-medium text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#F2EFE8]">
+                <tbody className="divide-y divide-[#EFF1EE]">
                   {factoryState.inventory.map((inv) => {
                     const low = inv.onHandQty < inv.reorderThreshold;
                     return (
                       <tr key={inv.id}>
-                        <td className="py-2.5 pr-2">
-                          <p className="font-medium text-[#141311]">{inv.name}</p>
-                          <p className="font-mono text-[10px] text-[#6B665E]">
+                        <td className="py-3 pr-2">
+                          <p className="font-medium text-[#131314]">{inv.name}</p>
+                          <p className="font-mono text-[10px] text-[#5F6368]">
                             {FACTORY_BAYS[inv.destinationBay].code} · {low ? 'Low Stock — Reorder' : 'Healthy Stock'}
                           </p>
                         </td>
                         <td
-                          className={`py-2.5 pr-2 text-right font-mono tabular-nums ${
-                            low ? 'text-[#B45309] font-medium' : 'text-[#141311]'
+                          className={`py-3 pr-2 text-right font-mono tabular-nums ${
+                            low ? 'text-[#8F5B30] font-semibold' : 'text-[#131314]'
                           }`}
                         >
                           {inv.onHandQty.toLocaleString()} {inv.unit}
                         </td>
-                        <td className="py-2.5 text-right">
+                        <td className="py-3 text-right">
                           <button
                             type="button"
                             onClick={() =>
@@ -767,7 +885,7 @@ export function FactoryWorkspace({
                                 `Restocked +250 ${inv.unit} of ${inv.name}.`,
                               )
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1 font-mono text-[11px] border border-[#DBD6CA] hover:border-[#141311] text-[#141311] cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full font-mono text-[11px] bg-[#EFF1EE] hover:bg-[#131314] text-[#131314] hover:text-[#F2F3F1] transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <RefreshCw className="w-3 h-3" aria-hidden="true" />
                             +250
@@ -780,18 +898,18 @@ export function FactoryWorkspace({
               </table>
             </div>
 
-            <div className="lg:col-span-6 bg-white border border-[#E6E2D8] p-5 space-y-3">
-              <h2 className="font-serif text-lg font-medium text-[#141311]">
+            <div className="lg:col-span-6 bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-3">
+              <h2 className="font-display text-lg font-semibold text-[#131314]">
                 Dispatch Queue &amp; Shipping Manifests
               </h2>
-              <div className="divide-y divide-[#F2EFE8]">
+              <div className="divide-y divide-[#EFF1EE]">
                 {factoryState.batches.map((b) => (
                   <div key={b.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
-                      <p className="font-mono font-medium text-[#141311]">
+                      <p className="font-mono font-semibold text-[#131314]">
                         {b.id} · {b.clientName} ({b.parish})
                       </p>
-                      <p className="text-[#6B665E]">
+                      <p className="text-[#5F6368]">
                         {b.title} · {b.carrier} · {b.status}
                       </p>
                     </div>
@@ -799,7 +917,7 @@ export function FactoryWorkspace({
                       <button
                         type="button"
                         onClick={() => setManifestBatch(b)}
-                        className="px-2.5 py-1 text-[11px] border border-[#DBD6CA] text-[#2E2B27] hover:border-[#141311] cursor-pointer"
+                        className="px-3 py-1.5 rounded-full text-[11px] font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer"
                       >
                         Manifest
                       </button>
@@ -812,13 +930,13 @@ export function FactoryWorkspace({
                               `Released batch ${b.id} to ${b.carrier}.`,
                             )
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] bg-[#15372C] text-[#FAF9F6] hover:bg-[#0F2A22] cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] cursor-pointer whitespace-nowrap"
                         >
                           <Truck className="w-3 h-3" aria-hidden="true" />
                           Release
                         </button>
                       ) : (
-                        <span className="font-mono text-[11px] text-[#15372C]">Dispatched</span>
+                        <span className="font-mono text-[11px] font-semibold text-[#1F6E43]">Dispatched</span>
                       )}
                     </div>
                   </div>
@@ -833,8 +951,8 @@ export function FactoryWorkspace({
       {activeSection === 'requisitions' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left 4 cols: Orders Queue */}
-          <aside className="lg:col-span-4 bg-white border border-[#E6E2D8] p-4 space-y-2">
-            <p className="font-mono text-[11px] text-[#6B665E] px-2 pb-1 border-b border-[#EFECE4]">
+          <aside className="lg:col-span-4 bg-white border border-[#E3E5E2] rounded-[28px] p-5 space-y-2.5">
+            <p className="font-mono text-[11px] text-[#5F6368] px-2 pb-2 border-b border-[#E3E5E2]">
               CLIENT REQUISITIONS ({factoryState.orders.length})
             </p>
             {factoryState.orders.map((ord) => {
@@ -844,18 +962,18 @@ export function FactoryWorkspace({
                   key={ord.id}
                   type="button"
                   onClick={() => setSelectedOrderId(ord.id)}
-                  className={`w-full text-left p-3 border transition-colors cursor-pointer ${
+                  className={`w-full text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#141311] text-[#FAF9F6] border-[#141311]'
-                      : 'bg-[#FAF9F6] text-[#141311] border-[#EAE5DA] hover:border-[#141311]'
+                      ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                      : 'bg-[#F7F8F7] text-[#131314] border-[#E3E5E2] hover:border-[#131314]'
                   }`}
                 >
                   <div className="flex items-baseline justify-between gap-2 font-mono text-xs">
-                    <span className="font-medium">{ord.id}</span>
+                    <span className="font-semibold">{ord.id}</span>
                     <span className="tabular-nums">{formatMoney(ord.totalJmd, siteSettings)}</span>
                   </div>
-                  <p className="text-xs font-medium mt-0.5 truncate">{ord.clientName}</p>
-                  <p className={`text-[11px] mt-0.5 ${active ? 'text-[#D6D2C9]' : 'text-[#6B665E]'}`}>
+                  <p className="text-xs font-semibold mt-0.5 truncate">{ord.clientName}</p>
+                  <p className={`text-[11px] mt-0.5 ${active ? 'text-[#C4C7C5]' : 'text-[#5F6368]'}`}>
                     {ord.parish} · {ord.status}
                   </p>
                 </button>
@@ -866,27 +984,27 @@ export function FactoryWorkspace({
           {/* Right 8 cols: Order Management & Coordinator Reply */}
           {activeOrder && (
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-white border border-[#E6E2D8] p-6 space-y-5">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EFECE4] pb-4">
+              <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E3E5E2] pb-4">
                   <div>
-                    <p className="font-mono text-xs text-[#6B665E]">
+                    <p className="font-mono text-xs text-[#5F6368]">
                       {activeOrder.id} · {activeOrder.email} · {activeOrder.parish}
                     </p>
-                    <h2 className="font-serif text-2xl font-medium text-[#141311] mt-1">
+                    <h2 className="font-display text-2xl font-semibold text-[#131314] tracking-tight mt-1">
                       {activeOrder.clientName} — {activeOrder.summaryTitle}
                     </h2>
-                    <p className="text-xs text-[#524E48] mt-1">Site Notes: {activeOrder.notes}</p>
+                    <p className="text-xs text-[#5F6368] mt-1">Site Notes: {activeOrder.notes}</p>
                   </div>
                   <div className="text-right font-mono">
-                    <p className="text-xl font-medium text-[#141311] tabular-nums">
+                    <p className="text-xl font-semibold text-[#131314] tabular-nums">
                       {formatMoney(activeOrder.totalJmd, siteSettings)}
                     </p>
-                    <p className="text-xs text-[#15372C]">{activeOrder.cassetteCount} cassettes</p>
+                    <p className="text-xs text-[#8F5B30] font-semibold">{activeOrder.cassetteCount} cassettes</p>
                   </div>
                 </div>
 
                 {/* Staff Stage & Milestone Controls */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {ORDER_STAGES.map((stage, idx) => {
                     const isCurrent = activeOrder.stage === stage;
                     return (
@@ -911,25 +1029,25 @@ export function FactoryWorkspace({
                             `Updated ${activeOrder.id} to ${stage}.`,
                           )
                         }
-                        className={`p-3 border text-left text-xs cursor-pointer transition-colors ${
+                        className={`p-3.5 rounded-2xl border text-left text-xs cursor-pointer transition-colors ${
                           isCurrent
-                            ? 'bg-[#15372C] text-[#FAF9F6] border-[#15372C]'
-                            : 'bg-[#FAF9F6] text-[#2E2B27] border-[#E6E2D8] hover:border-[#141311]'
+                            ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                            : 'bg-[#F7F8F7] text-[#131314] border-[#E3E5E2] hover:border-[#131314]'
                         }`}
                       >
-                        <div className="flex items-center gap-1 font-mono text-[10px] mb-1 opacity-80">
+                        <div className="flex items-center gap-1 font-mono text-[10px] mb-1 opacity-75">
                           <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                           <span>Stage 0{idx + 1}</span>
                         </div>
-                        <p className="font-medium">{stage}</p>
+                        <p className="font-semibold">{stage}</p>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EFECE4]">
-                  <p className="font-mono text-xs text-[#524E48]">
-                    Wire Milestones Settled: <strong>{activeOrder.invoicePaidCount} / 4</strong>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E3E5E2]">
+                  <p className="font-mono text-xs text-[#5F6368]">
+                    Wire Milestones Settled: <strong className="text-[#131314]">{activeOrder.invoicePaidCount} / 4</strong>
                   </p>
                   <button
                     type="button"
@@ -943,27 +1061,53 @@ export function FactoryWorkspace({
                         `Recorded wire milestone payment for ${activeOrder.id}.`,
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#141311] text-[#FAF9F6] hover:bg-[#15372C] disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] disabled:opacity-40 cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                     Record Next 25% Wire Settled
                   </button>
                 </div>
+
+                {activeOrder.attachments && activeOrder.attachments.length > 0 && (
+                  <div className="pt-4 border-t border-[#E3E5E2] space-y-2.5">
+                    <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#5F6368]">
+                      <ImageIcon className="w-3.5 h-3.5 text-[#8F5B30]" aria-hidden="true" />
+                      <span>CLIENT SITE &amp; PARCEL PHOTOS ({activeOrder.attachments.length})</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {activeOrder.attachments.map((att) => (
+                        <figure
+                          key={att.id}
+                          className="rounded-2xl overflow-hidden border border-[#E3E5E2] bg-[#F7F8F7]"
+                        >
+                          <img
+                            src={att.dataUrl}
+                            alt={att.fileName}
+                            className="w-full h-28 object-cover"
+                          />
+                          <figcaption className="px-3 py-1.5 font-mono text-[10px] text-[#5F6368] truncate">
+                            {att.fileName}
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Staff Coordinator Reply Thread */}
-              <div className="bg-white border border-[#E6E2D8] p-6 space-y-4">
-                <h3 className="font-serif text-lg font-medium text-[#141311]">
+              <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+                <h3 className="font-display text-lg font-semibold text-[#131314]">
                   Client Correspondence ({activeOrder.id})
                 </h3>
                 <div className="space-y-2.5 max-h-60 overflow-y-auto">
                   {orderMessages.map((m) => (
                     <div
                       key={m.id}
-                      className={`p-3 text-xs border ${
+                      className={`p-3.5 rounded-2xl text-xs border ${
                         m.sender === 'coordinator'
-                          ? 'bg-[#141311] text-[#FAF9F6] border-[#141311]'
-                          : 'bg-[#FAF9F6] text-[#141311] border-[#E6E2D8]'
+                          ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                          : 'bg-[#F7F8F7] text-[#131314] border-[#E3E5E2]'
                       }`}
                     >
                       <div className="flex items-center justify-between font-mono text-[10px] opacity-75 mb-1">
@@ -981,44 +1125,98 @@ export function FactoryWorkspace({
                     value={replyDraft}
                     onChange={(e) => setReplyDraft(e.target.value)}
                     placeholder={`Reply to ${activeOrder.clientName} as ${currentUser.fullName}...`}
-                    className="flex-1 px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                    className="flex-1 px-4 py-2.5 text-xs rounded-full bg-[#F7F8F7] border border-[#E3E5E2] text-[#131314] focus:outline-none focus:bg-white focus:border-[#131314]"
                   />
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#15372C] text-[#FAF9F6] hover:bg-[#0F2A22] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" aria-hidden="true" />
                     Send Reply
                   </button>
                 </form>
               </div>
+
+              {/* Transactional Email Outbox Audit Log */}
+              <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3E5E2] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                    <h3 className="font-display text-lg font-semibold text-[#131314]">
+                      Notification Outbox
+                    </h3>
+                  </div>
+                  <span
+                    className={`font-mono text-[10px] font-semibold ${
+                      factoryState.emailProviderConfigured
+                        ? 'text-[#1F6E43]'
+                        : 'text-[#5F6368]'
+                    }`}
+                  >
+                    {factoryState.emailProviderConfigured
+                      ? 'Resend API Active'
+                      : 'SQL Outbox Log (Set RESEND_API_KEY to dispatch)'}
+                  </span>
+                </div>
+                {factoryState.emailOutbox && factoryState.emailOutbox.length > 0 ? (
+                  <div className="divide-y divide-[#EFF1EE] max-h-48 overflow-y-auto">
+                    {factoryState.emailOutbox.slice(0, 8).map((entry) => (
+                      <div key={entry.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#131314] truncate">{entry.subject}</p>
+                          <p className="font-mono text-[10px] text-[#5F6368] truncate">
+                            To: {entry.recipient} · {entry.template} · {entry.createdAt}
+                          </p>
+                        </div>
+                        <span
+                          className={`font-mono text-[10px] font-semibold shrink-0 uppercase ${
+                            entry.status === 'sent'
+                              ? 'text-[#1F6E43]'
+                              : entry.status === 'failed'
+                                ? 'text-[#B3261E]'
+                                : 'text-[#5F6368]'
+                          }`}
+                        >
+                          {entry.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#5F6368]">
+                    Order confirmations, coordinator replies, and password recovery emails appear here automatically.
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* === TAB 4: ADMIN-ONLY TEAM & ACCESS MANAGEMENT === */}
+      {/* === TAB 5: ADMIN-ONLY TEAM & ACCESS MANAGEMENT === */}
       {activeSection === 'team' && currentUser.role === 'admin' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white border border-[#E6E2D8] p-6 space-y-4">
-            <div className="border-b border-[#EFECE4] pb-3">
-              <p className="font-mono text-[11px] text-[#6B665E]">VERIFIED SQL STAFF DIRECTORY</p>
-              <h2 className="font-serif text-2xl font-medium text-[#141311] mt-0.5">
+          <div className="lg:col-span-7 bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+            <div className="border-b border-[#E3E5E2] pb-3">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8F5B30]">
+                Verified SQL Staff Directory
+              </p>
+              <h2 className="font-display text-2xl font-semibold text-[#131314] tracking-tight mt-0.5">
                 Authorized Mill Staff &amp; Administrators
               </h2>
             </div>
 
-            <div className="divide-y divide-[#F2EFE8]">
+            <div className="divide-y divide-[#EFF1EE]">
               {factoryState.staffUsers.map((member) => (
                 <div key={member.id} className="py-3.5 flex items-center justify-between gap-4 text-xs">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-[#141311] text-sm">{member.fullName}</span>
-                      <span className="font-mono text-[11px] text-[#15372C]">
+                      <span className="font-semibold text-[#131314] text-sm">{member.fullName}</span>
+                      <span className="font-mono text-[11px] text-[#1F6E43] font-semibold">
                         {member.role === 'admin' ? 'Administrator' : 'Staff'}
                       </span>
                     </div>
-                    <p className="font-mono text-[11px] text-[#6B665E] mt-0.5">
+                    <p className="font-mono text-[11px] text-[#5F6368] mt-0.5">
                       {member.email} · {member.title}
                     </p>
                   </div>
@@ -1032,7 +1230,7 @@ export function FactoryWorkspace({
                         )
                       }
                       aria-label={`Revoke access for ${member.fullName}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#E6E2D8] text-[#9A3412] hover:border-[#9A3412] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#F3C8C5] text-[#B3261E] hover:bg-[#FCECEC] transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       Revoke
@@ -1043,20 +1241,20 @@ export function FactoryWorkspace({
             </div>
           </div>
 
-          <aside className="lg:col-span-5 bg-white border border-[#E6E2D8] p-6 space-y-4">
-            <div className="border-b border-[#EFECE4] pb-3">
-              <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#15372C]">
+          <aside className="lg:col-span-5 bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+            <div className="border-b border-[#E3E5E2] pb-3">
+              <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-[#8F5B30]">
                 <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>PROVISION STAFF CREDENTIAL</span>
+                <span>Provision Staff Credential</span>
               </div>
-              <h3 className="font-serif text-xl font-medium text-[#141311] mt-0.5">
+              <h3 className="font-display text-xl font-semibold text-[#131314] mt-0.5">
                 Add Kingston Mill Staff
               </h3>
             </div>
 
-            <form onSubmit={handleSubmitCreateStaff} className="space-y-3">
+            <form onSubmit={handleSubmitCreateStaff} className="space-y-3.5">
               <div>
-                <label htmlFor="new-staff-name" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="new-staff-name" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Full Name
                 </label>
                 <input
@@ -1066,11 +1264,11 @@ export function FactoryWorkspace({
                   value={staffName}
                   onChange={(e) => setStaffName(e.target.value)}
                   placeholder="Sarah Vance"
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={FIELD_CLASS}
                 />
               </div>
               <div>
-                <label htmlFor="new-staff-email" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="new-staff-email" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Work Email
                 </label>
                 <input
@@ -1080,12 +1278,12 @@ export function FactoryWorkspace({
                   value={staffEmail}
                   onChange={(e) => setStaffEmail(e.target.value)}
                   placeholder="sarah@buchtwerke.jm"
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={FIELD_CLASS}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label htmlFor="new-staff-title" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                  <label htmlFor="new-staff-title" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                     Station / Title
                   </label>
                   <input
@@ -1093,18 +1291,18 @@ export function FactoryWorkspace({
                     type="text"
                     value={staffTitle}
                     onChange={(e) => setStaffTitle(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                    className={FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label htmlFor="new-staff-role" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                  <label htmlFor="new-staff-role" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                     Access Level
                   </label>
                   <select
                     id="new-staff-role"
                     value={staffRole}
                     onChange={(e) => setStaffRole(e.target.value as StaffRole)}
-                    className="w-full px-2.5 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                    className={FIELD_CLASS}
                   >
                     <option value="staff">Staff Operator</option>
                     <option value="admin">Administrator</option>
@@ -1112,7 +1310,7 @@ export function FactoryWorkspace({
                 </div>
               </div>
               <div>
-                <label htmlFor="new-staff-pass" className="block font-mono text-[11px] text-[#6B665E] mb-1">
+                <label htmlFor="new-staff-pass" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Temporary Password (min 8 chars)
                 </label>
                 <input
@@ -1123,12 +1321,12 @@ export function FactoryWorkspace({
                   value={staffPassword}
                   onChange={(e) => setStaffPassword(e.target.value)}
                   placeholder="Minimum 8 characters"
-                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#DBD6CA]"
+                  className={FIELD_CLASS}
                 />
               </div>
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 bg-[#141311] text-[#FAF9F6] text-xs font-medium hover:bg-[#15372C] cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-full bg-[#131314] text-[#F2F3F1] text-xs font-semibold hover:bg-[#282A2C] transition-colors cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
                 Create Staff Account
@@ -1138,43 +1336,59 @@ export function FactoryWorkspace({
         </div>
       )}
 
-      {/* === TAB 5: ADMIN-ONLY SITE SETTINGS === */}
+      {/* === TAB 4: JAMAICAN MARKET MATERIAL COSTING & PROCUREMENT === */}
+      {activeSection === 'materials' && (
+        <AdminJamaicaMaterialsPanel
+          materials={factoryState.jamaicaMaterials ?? []}
+          siteSettings={siteSettings}
+          isAdmin={currentUser.role === 'admin'}
+          busy={busy}
+          onCreateMaterial={onCreateMaterial}
+          onUpdateMaterial={onUpdateMaterial}
+          onDeleteMaterial={onDeleteMaterial}
+          onResetMaterials={onResetMaterials}
+        />
+      )}
+
+      {/* === TAB 6: ADMIN-ONLY SITE SETTINGS === */}
       {activeSection === 'settings' && currentUser.role === 'admin' && (
-        <AdminSiteSettingsPanel settings={siteSettings} onSave={onSaveSiteSettings} />
+        <AdminSiteSettingsPanel settings={baseSiteSettings ?? siteSettings} onSave={onSaveSiteSettings} />
       )}
 
       {/* Shipping Manifest Modal */}
       {manifestBatch && (
         <div
-          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#131314]/50 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Shipping Manifest"
         >
-          <div className="bg-white border border-[#141311] max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-start justify-between gap-4 border-b border-[#EFECE4] pb-3">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] max-w-lg w-full p-6 space-y-4 shadow-[0_24px_80px_rgba(19,19,20,0.28)]">
+            <div className="flex items-start justify-between gap-4 border-b border-[#E3E5E2] pb-3">
               <div>
-                <p className="font-mono text-[11px] text-[#6B665E]">BUCHT WERKE · KINGSTON YARD</p>
-                <h3 className="font-serif text-xl font-medium text-[#141311]">
+                <p className="font-mono text-[11px] text-[#8F5B30] uppercase">
+                  {siteSettings.studioName} · {siteSettings.millName}
+                </p>
+                <h3 className="font-display text-xl font-semibold text-[#131314]">
                   Shipping Manifest · {manifestBatch.id}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setManifestBatch(null)}
-                className="text-xs font-mono text-[#6B665E] hover:text-[#141311] cursor-pointer"
+                className="px-3 py-1 rounded-full text-xs font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer"
               >
                 Close
               </button>
             </div>
-            <pre className="bg-[#FAF9F6] border border-[#E6E2D8] p-4 font-mono text-xs text-[#141311] whitespace-pre-wrap leading-relaxed">
-              {generateShippingManifestText(manifestBatch)}
+            <pre className="bg-[#F7F8F7] border border-[#E3E5E2] rounded-2xl p-4 font-mono text-xs text-[#131314] whitespace-pre-wrap leading-relaxed">
+              {generateShippingManifestText(manifestBatch, siteSettings)}
             </pre>
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => handleDownloadManifest(manifestBatch)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#141311] text-[#FAF9F6] hover:bg-[#15372C] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 Download Manifest (.TXT)
