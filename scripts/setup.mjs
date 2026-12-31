@@ -21,7 +21,7 @@ const dataDirPath = path.join(root, 'data');
 const requiredBlueprintTokens = [
   'services:',
   'healthCheckPath: /api/health',
-  'buildCommand: npm install && npm run env:check && npm run build',
+  'buildCommand: npm install --include=dev && npm run env:check && npm run build',
   'startCommand: npm start',
   'DATABASE_URL',
   'SETUP_PASSCODE',

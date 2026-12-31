@@ -1703,6 +1703,7 @@ export async function createApp(customSqlitePath?: string) {
     const distDir = path.resolve(process.cwd(), 'dist');
 
     if (isProd && fs.existsSync(distDir)) {
+      console.log(`[startup] Serving production dist/ (${db.dialect})`);
       app.use(express.static(distDir));
       app.get('*', (req, res, next) => {
         if (req.path.startsWith('/api/')) {
@@ -1712,6 +1713,7 @@ export async function createApp(customSqlitePath?: string) {
         res.sendFile(path.join(distDir, 'index.html'));
       });
     } else {
+      console.log(`[startup] Mounting Vite dev middleware (${db.dialect})`);
       const disableHmr = process.env.DISABLE_HMR === 'true';
       const vitePromise = import('vite')
         .then(({ createServer: createViteServer }) =>

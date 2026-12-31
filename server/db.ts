@@ -1,7 +1,7 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Pool } from 'pg';
-import Database from 'better-sqlite3';
 import {
   DEFAULT_SITE_SETTINGS,
   sanitizeSiteSettings,
@@ -38,35 +38,81 @@ export function convertPlaceholdersToPg(sql: string): string {
   });
 }
 
-function createPostgresAdapter(connectionString: string): SqlAdapter {
-  const needsSsl =
-    !connectionString.includes('localhost') &&
-    !connectionString.includes('127.0.0.1') &&
-    !connectionString.includes('sslmode=disable');
+function detectPostgresSsl(connectionString: string): boolean | { rejectUnauthorized: false } {
+  const lower = connectionString.toLowerCase();
+  if (lower.includes('sslmode=disable') || lower.includes('localhost') || lower.includes('127.0.0.1')) {
+    return false;
+  }
+  if (lower.includes('sslmode=require') || lower.includes('sslmode=verify')) {
+    return { rejectUnauthorized: false };
+  }
+  try {
+    const parsed = new URL(connectionString);
+    // Render internal Postgres hostnames (e.g. "dpg-xxxx-a") have no dots and often reject SSL.
+    if (parsed.hostname && !parsed.hostname.includes('.')) {
+      return false;
+    }
+  } catch {
+    // Fallback to SSL off-safe check below if URL is non-standard
+  }
+  return { rejectUnauthorized: false };
+}
 
-  const pool = new Pool({
+function createPostgresAdapter(connectionString: string): SqlAdapter {
+  let pool = new Pool({
     connectionString,
-    ssl: needsSsl ? { rejectUnauthorized: false } : false,
+    ssl: detectPostgresSsl(connectionString),
     max: 10,
     idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
   });
+
+  let sslFlipped = false;
+
+  async function execWithSslFallback<T>(fn: (activePool: Pool) => Promise<T>): Promise<T> {
+    try {
+      return await fn(pool);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+      const shouldRetryWithoutSsl = !sslFlipped && msg.includes('does not support ssl');
+      const shouldRetryWithSsl =
+        !sslFlipped &&
+        (msg.includes('ssl/tls required') ||
+          msg.includes('ssl is required') ||
+          msg.includes('no pg_hba.conf entry') ||
+          msg.includes('encryption'));
+      if (!shouldRetryWithoutSsl && !shouldRetryWithSsl) {
+        throw err;
+      }
+      sslFlipped = true;
+      await pool.end().catch(() => {});
+      pool = new Pool({
+        connectionString,
+        ssl: shouldRetryWithoutSsl ? false : { rejectUnauthorized: false },
+        max: 10,
+        idleTimeoutMillis: 30_000,
+        connectionTimeoutMillis: 10_000,
+      });
+      return fn(pool);
+    }
+  }
 
   return {
     dialect: 'postgres',
     async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
-      const res = await pool.query(convertPlaceholdersToPg(sql), params);
+      const res = await execWithSslFallback((p) => p.query(convertPlaceholdersToPg(sql), params));
       return res.rows as T[];
     },
     async get<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T | null> {
-      const res = await pool.query(convertPlaceholdersToPg(sql), params);
+      const res = await execWithSslFallback((p) => p.query(convertPlaceholdersToPg(sql), params));
       return (res.rows[0] as T | undefined) ?? null;
     },
     async run(sql: string, params: unknown[] = []): Promise<{ changes: number }> {
-      const res = await pool.query(convertPlaceholdersToPg(sql), params);
+      const res = await execWithSslFallback((p) => p.query(convertPlaceholdersToPg(sql), params));
       return { changes: res.rowCount ?? 0 };
     },
     async exec(sql: string): Promise<void> {
-      await pool.query(sql);
+      await execWithSslFallback((p) => p.query(sql));
     },
     async close(): Promise<void> {
       await pool.end();
@@ -79,7 +125,9 @@ function createSqliteAdapter(dbPath: string): SqlAdapter {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const sqlite = new Database(dbPath);
+  const req = createRequire(import.meta.url);
+  const SqliteDatabase = req('better-sqlite3') as typeof import('better-sqlite3');
+  const sqlite = new SqliteDatabase(dbPath);
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
 
@@ -398,6 +446,25 @@ export async function initDatabaseSchema(
 ): Promise<void> {
   const idCol =
     db.dialect === 'postgres' ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+
+  // Wait briefly for newly provisioned Render PostgreSQL instances to finish booting
+  if (db.dialect === 'postgres') {
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= 8; attempt += 1) {
+      try {
+        await db.get('SELECT 1 as ok');
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[db] PostgreSQL connection attempt ${attempt}/8 pending...`);
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
+    if (lastErr) {
+      throw lastErr;
+    }
+  }
 
   await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
