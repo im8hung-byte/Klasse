@@ -218,24 +218,24 @@ export function getPresetRealityCapability(presetId: PresetId): PresetRealityCap
     case 'base':
       return {
         presetId,
-        photoLabel: 'Live 3D + Plates',
+        photoLabel: '13-Angle Street View',
         hasFullOrbitPhotos: true,
         hasDualWallPhoto: true,
-        photographedSides: ['front', 'left', 'rear'],
+        photographedSides: ['front', 'left', 'rear', 'right'],
       };
     case 'square-40':
       return {
         presetId,
-        photoLabel: 'Live 3D + Plate',
+        photoLabel: 'Photo Tour + CAD',
         hasFullOrbitPhotos: false,
-        hasDualWallPhoto: true,
-        photographedSides: ['front', 'left'],
+        hasDualWallPhoto: false,
+        photographedSides: ['front'],
       };
     case 'mini':
     case 'hall':
       return {
         presetId,
-        photoLabel: 'Live 3D + Plate',
+        photoLabel: 'Photo Tour + CAD',
         hasFullOrbitPhotos: false,
         hasDualWallPhoto: false,
         photographedSides: ['front'],
@@ -245,7 +245,7 @@ export function getPresetRealityCapability(presetId: PresetId): PresetRealityCap
     default:
       return {
         presetId,
-        photoLabel: presetId === 'front' ? 'Live 3D + Plate' : 'Live 3D Exact',
+        photoLabel: presetId === 'front' ? 'Photo Tour + CAD' : 'Studio Plinth Photo',
         hasFullOrbitPhotos: false,
         hasDualWallPhoto: false,
         photographedSides: presetId === 'front' ? ['front'] : [],
@@ -255,8 +255,7 @@ export function getPresetRealityCapability(presetId: PresetId): PresetRealityCap
 
 /**
  * Returns calibrated 4-corner perspective elevation plane bounds for ANY architectural preset
- * and ANY Reality View orbital station. Returns `null` when inside or when viewing an
- * unphotographed side (signaling RealityViewport360 to render live WebGL 3D seamlessly).
+ * and calibrated photographic Street View station.
  */
 export function getRealityFacadePlane(
   presetId: PresetId,
@@ -266,7 +265,7 @@ export function getRealityFacadePlane(
 ): RealityFacadePlane | null {
   if (viewMode === 'inside') return null;
 
-  // Base 9×7 Compound — exact 4-corner quads calibrated directly to our 5 verified Kingston photographs.
+  // Base 9×6 Compound — 4-corner quads mapped directly onto verified architectural photographs.
   if (presetId === 'base') {
     if (stationId === 'hero-0' && viewMode !== 'dusk') {
       return {
@@ -289,6 +288,31 @@ export function getRealityFacadePlane(
           tr: [92.0, 49.4],
           br: [92.0, 76.4],
           bl: [43.1, 76.4],
+        },
+      };
+    }
+
+    if (stationId === 'front-closeup') {
+      return {
+        wallSide: 'front',
+        leftPct: 21.6,
+        widthPct: 67.6,
+        roofTopPct: 41.2,
+        roofHeightPct: 7.4,
+        upperTopPct: 48.6,
+        upperHeightPct: 8.6,
+        lowerTopPct: 57.2,
+        lowerHeightPct: 21.4,
+        floorTopPct: 78.6,
+        floorHeightPct: 3.0,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        photoLocked: true,
+        quad: {
+          tl: [21.6, 41.2],
+          tr: [89.2, 41.2],
+          br: [89.2, 81.6],
+          bl: [21.6, 81.6],
         },
       };
     }
@@ -316,6 +340,31 @@ export function getRealityFacadePlane(
           tr: [92.0, 49.4],
           br: [92.0, 76.4],
           bl: [43.1, 76.4],
+        },
+      };
+    }
+
+    if (stationId === 'east-90') {
+      return {
+        wallSide: 'right',
+        leftPct: 12.6,
+        widthPct: 75.2,
+        roofTopPct: 22.0,
+        roofHeightPct: 11.5,
+        upperTopPct: 33.5,
+        upperHeightPct: 11.5,
+        lowerTopPct: 45.0,
+        lowerHeightPct: 35.5,
+        floorTopPct: 80.5,
+        floorHeightPct: 4.5,
+        skewYDeg: 0,
+        rotateYDeg: 0,
+        photoLocked: true,
+        quad: {
+          tl: [12.6, 22.0],
+          tr: [87.8, 22.0],
+          br: [87.8, 85.0],
+          bl: [12.6, 85.0],
         },
       };
     }
@@ -478,51 +527,28 @@ export function getRealityFacadePlane(
       };
     case 'square-40':
     default:
-      if (side !== 'front') return null; // Right/Rear/Left seamlessly render Live 3D elevation
+      if (side !== 'front') return null;
       return {
         wallSide: 'front',
-        leftPct: 49.0,
-        widthPct: 35.4,
-        roofTopPct: 25.5,
-        roofHeightPct: 7.5,
-        upperTopPct: 33.0,
-        upperHeightPct: 9.0,
-        lowerTopPct: 42.0,
-        lowerHeightPct: 37.5,
-        floorTopPct: 79.5,
-        floorHeightPct: 3.7,
+        leftPct: 16.4,
+        widthPct: 67.2,
+        roofTopPct: 28.5,
+        roofHeightPct: 7.0,
+        upperTopPct: 35.5,
+        upperHeightPct: 8.7,
+        lowerTopPct: 44.2,
+        lowerHeightPct: 34.2,
+        floorTopPct: 78.4,
+        floorHeightPct: 3.1,
         skewYDeg: 0,
         rotateYDeg: 0,
         isDusk: viewMode === 'dusk',
         photoLocked: true,
         quad: {
-          tl: [49.0, 25.5],
-          tr: [84.4, 32.5],
-          br: [84.4, 72.5],
-          bl: [49.0, 83.2],
-        },
-        secondaryPlane: {
-          wallSide: 'left',
-          leftPct: 18.0,
-          widthPct: 31.0,
-          roofTopPct: 25.5,
-          roofHeightPct: 7.5,
-          upperTopPct: 33.0,
-          upperHeightPct: 9.0,
-          lowerTopPct: 42.0,
-          lowerHeightPct: 37.5,
-          floorTopPct: 79.5,
-          floorHeightPct: 3.7,
-          skewYDeg: 0,
-          rotateYDeg: 0,
-          isDusk: viewMode === 'dusk',
-          photoLocked: true,
-          quad: {
-            tl: [18.0, 32.0],
-            tr: [49.0, 25.5],
-            br: [49.0, 83.2],
-            bl: [18.0, 70.8],
-          },
+          tl: [16.4, 28.5],
+          tr: [83.6, 28.5],
+          br: [83.6, 81.5],
+          bl: [16.4, 81.5],
         },
       };
   }

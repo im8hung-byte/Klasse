@@ -119,19 +119,29 @@ export function downloadArchitecturalPdfProposal(options: {
     28,
   );
 
+  const isOnePiece = config.presetId === 'one-piece';
   // Project Specifications Grid
   let y = 47;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(29, 29, 31);
-  doc.text(`${preset.name} — ${metrics.baysX} × ${metrics.baysZ || 1} Modular Bay Envelope`, margin, y);
+  doc.text(
+    isOnePiece
+      ? `${preset.name} — Standalone 50 × ${metrics.lowerHeightIn} × 3.5 in Cassette`
+      : config.presetId === 'front'
+        ? `${preset.name} — ${metrics.baysX}×0 Linear Bay Run`
+        : `${preset.name} — ${metrics.baysX} × ${metrics.baysZ} Modular Bay Envelope`,
+    margin,
+    y,
+  );
   y += 6;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(90, 90, 96);
-  const specSummary =
-    config.specSystem === 'locked-timber'
+  const specSummary = isOnePiece
+    ? `Standalone Panel Spec: 50 × ${metrics.lowerHeightIn} × 3.5 in oiled cedar cassette. Zero building depth, zero floor footprint, zero upper clerestory, zero roof deck, and zero foundation required.`
+    : config.specSystem === 'locked-timber'
       ? 'Locked Timber Spec: 50 × 90 × 3.5 in oiled cedar cassettes, 0.502 in front dado grooves, rear-cavity M12 × 100mm twin-stile edge bolts, zero steel corner posts.'
       : 'Jack’s Hill Live Spec: 50 × 98 × 3.5 in timber cassettes, 3-inch corner tubes, strictly level 50 × 26 in clerestory, mono-slope zinc roof.';
   const wrappedSpec = doc.splitTextToSize(specSummary, contentW);
@@ -141,9 +151,13 @@ export function downloadArchitecturalPdfProposal(options: {
   // 4 Metric Cards
   const cardW = (contentW - 9) / 4;
   const stats = [
-    ['FOOTPRINT', `${metrics.frontSpanFt} × ${metrics.depthSpanFt} ft`, `${metrics.footprintSqFt.toLocaleString()} sq ft`],
+    isOnePiece
+      ? ['PANEL DIMENSIONS', `50 × ${metrics.lowerHeightIn} × 3.5 in`, '0 sq ft building footprint']
+      : ['FOOTPRINT', `${metrics.frontSpanFt} × ${metrics.depthSpanFt} ft`, `${metrics.footprintSqFt.toLocaleString()} sq ft`],
     ['TOTAL CASSETTES', `${metrics.totalCassettes} pcs`, `${metrics.wallBayCount} ext · ${metrics.interiorPartitionCount} int`],
-    ['INTERIOR PLAN', interiorOpt.label, metrics.interiorPartitionCount > 0 ? `${metrics.interiorPartitionCount} partition pcs` : 'Open span'],
+    isOnePiece
+      ? ['PANEL FORMAT', 'Standalone Unit', 'No upper / roof / floor']
+      : ['INTERIOR PLAN', interiorOpt.label, metrics.interiorPartitionCount > 0 ? `${metrics.interiorPartitionCount} partition pcs` : 'Open span'],
     ['PARCEL & SLOPE', selectedParcel ? selectedParcel.parish : siteSettings.defaultRegion, `${hillsidePitchDeg}° · ${siteCheck.slopeStatus}`],
   ];
 
@@ -272,7 +286,9 @@ export function downloadArchitecturalPdfProposal(options: {
   doc.setFontSize(7.5);
   doc.setTextColor(105, 105, 112);
   doc.text(
-    `Span: ${metrics.frontSpanIn} in (${metrics.frontSpanFt} ft)  |  Height: ${metrics.lowerHeightIn}" lower${config.upperRow ? ' + 26" clerestory' : ''}  |  All joints concealed M12 edge-bolted`,
+    isOnePiece
+      ? `Standalone Panel: 50 in W × ${metrics.lowerHeightIn} in H × 3.5 in D  |  Zero upper row, zero roof, zero building footprint`
+      : `Span: ${metrics.frontSpanIn} in (${metrics.frontSpanFt} ft)  |  Height: ${metrics.lowerHeightIn}" lower${config.upperRow ? ' + 26" clerestory' : ''}  |  All joints concealed M12 edge-bolted`,
     margin + contentW / 2,
     y + elevBoxH - 2.5,
     { align: 'center' },
@@ -291,52 +307,73 @@ export function downloadArchitecturalPdfProposal(options: {
   doc.setDrawColor(218, 214, 206);
   doc.roundedRect(margin, y, contentW, planBoxH, 2, 2, 'FD');
 
-  const gridBaysX = Math.max(1, metrics.baysX);
-  const gridBaysZ = Math.max(1, metrics.baysZ);
-  const cellSize = Math.min((contentW - 30) / gridBaysX, (planBoxH - 18) / gridBaysZ, 12);
-  const planW = cellSize * gridBaysX;
-  const planD = cellSize * gridBaysZ;
-  const planX = margin + (contentW - planW) / 2;
-  const planY = y + (planBoxH - planD) / 2 - 2;
+  if (isOnePiece) {
+    // Draw true-scale top-down thickness bar (50 in × 3.5 in) rather than a 1×1 building box
+    const panelW = 70;
+    const panelT = Math.max(4, panelW * (3.5 / 50));
+    const px = margin + (contentW - panelW) / 2;
+    const py = y + planBoxH / 2 - panelT / 2 - 2;
+    doc.setFillColor(206, 158, 102);
+    doc.setDrawColor(29, 29, 31);
+    doc.setLineWidth(0.7);
+    doc.rect(px, py, panelW, panelT, 'FD');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(105, 105, 112);
+    doc.text(
+      `Plan Thickness: 50 in wide × 3.5 in nominal depth  |  Zero building depth & 0 sq ft enclosed footprint`,
+      margin + contentW / 2,
+      y + planBoxH - 2.5,
+      { align: 'center' },
+    );
+  } else {
+    const gridBaysX = Math.max(1, metrics.baysX);
+    const gridBaysZ = Math.max(1, metrics.baysZ);
+    const cellSize = Math.min((contentW - 30) / gridBaysX, (planBoxH - 18) / gridBaysZ, 12);
+    const planW = cellSize * gridBaysX;
+    const planD = cellSize * gridBaysZ;
+    const planX = margin + (contentW - planW) / 2;
+    const planY = y + (planBoxH - planD) / 2 - 2;
 
-  // Subtle 50" grid
-  doc.setDrawColor(225, 222, 214);
-  doc.setLineWidth(0.2);
-  for (let gx = 0; gx <= gridBaysX; gx++) {
-    doc.line(planX + gx * cellSize, planY, planX + gx * cellSize, planY + planD);
-  }
-  for (let gz = 0; gz <= gridBaysZ; gz++) {
-    doc.line(planX, planY + gz * cellSize, planX + planW, planY + gz * cellSize);
-  }
-
-  // Outer timber perimeter
-  doc.setDrawColor(29, 29, 31);
-  doc.setLineWidth(0.9);
-  doc.rect(planX, planY, planW, planD, 'S');
-
-  // Interior partition runs
-  const segments = getInteriorPartitionSegments(config.interiorLayout, metrics.baysX, metrics.baysZ);
-  doc.setDrawColor(27, 67, 50);
-  doc.setLineWidth(0.8);
-  for (const seg of segments) {
-    if (seg.axis === 'x') {
-      const sy = planY + seg.lineIndex * cellSize;
-      doc.line(planX + seg.startBay * cellSize, sy, planX + seg.endBay * cellSize, sy);
-    } else {
-      const sx = planX + seg.lineIndex * cellSize;
-      doc.line(sx, planY + seg.startBay * cellSize, sx, planY + seg.endBay * cellSize);
+    // Subtle 50" grid
+    doc.setDrawColor(225, 222, 214);
+    doc.setLineWidth(0.2);
+    for (let gx = 0; gx <= gridBaysX; gx++) {
+      doc.line(planX + gx * cellSize, planY, planX + gx * cellSize, planY + planD);
     }
-  }
+    for (let gz = 0; gz <= gridBaysZ; gz++) {
+      doc.line(planX, planY + gz * cellSize, planX + planW, planY + gz * cellSize);
+    }
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(105, 105, 112);
-  doc.text(
-    `North / Rear (Top)  |  Kingston Front Elevation (Bottom)  |  Interior: ${interiorOpt.label} (${segments.length} partition run${segments.length === 1 ? '' : 's'})`,
-    margin + contentW / 2,
-    y + planBoxH - 2.5,
-    { align: 'center' },
-  );
+    // Outer timber perimeter
+    doc.setDrawColor(29, 29, 31);
+    doc.setLineWidth(0.9);
+    doc.rect(planX, planY, planW, planD, 'S');
+
+    // Interior partition runs
+    const segments = getInteriorPartitionSegments(config.interiorLayout, metrics.baysX, metrics.baysZ);
+    doc.setDrawColor(27, 67, 50);
+    doc.setLineWidth(0.8);
+    for (const seg of segments) {
+      if (seg.axis === 'x') {
+        const sy = planY + seg.lineIndex * cellSize;
+        doc.line(planX + seg.startBay * cellSize, sy, planX + seg.endBay * cellSize, sy);
+      } else {
+        const sx = planX + seg.lineIndex * cellSize;
+        doc.line(sx, planY + seg.startBay * cellSize, sx, planY + seg.endBay * cellSize);
+      }
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(105, 105, 112);
+    doc.text(
+      `North / Rear (Top)  |  Kingston Front Elevation (Bottom)  |  Interior: ${interiorOpt.label} (${segments.length} partition run${segments.length === 1 ? '' : 's'})`,
+      margin + contentW / 2,
+      y + planBoxH - 2.5,
+      { align: 'center' },
+    );
+  }
   y += planBoxH + 8;
 
   // Site Engineering Check Summary
@@ -375,9 +412,14 @@ export function downloadArchitecturalPdfProposal(options: {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(105, 105, 112);
-  doc.text(`${brandClean}  |  ${preset.name} (${metrics.baysX}×${metrics.baysZ || 1} Bays)`, pageW - margin, y, {
-    align: 'right',
-  });
+  doc.text(
+    isOnePiece
+      ? `${brandClean}  |  ${preset.name} (1 Standalone Cassette)`
+      : `${brandClean}  |  ${preset.name} (${metrics.baysX}×${metrics.baysZ} Bays)`,
+    pageW - margin,
+    y,
+    { align: 'right' },
+  );
   y += 7;
 
   // Table Header
@@ -508,6 +550,7 @@ export function downloadArchitecturalPdfProposal(options: {
   );
   doc.text(exclusions, margin + 4, y + 12.5);
 
-  const filename = `${siteSettings.orderPrefix.toLowerCase()}-${config.presetId}-${metrics.baysX}x${metrics.baysZ || 1}-proposal.pdf`;
+  const dimSlug = isOnePiece ? '1pc' : `${metrics.baysX}x${metrics.baysZ}`;
+  const filename = `${siteSettings.orderPrefix.toLowerCase()}-${config.presetId}-${dimSlug}-proposal.pdf`;
   doc.save(filename);
 }

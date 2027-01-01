@@ -17,7 +17,10 @@ import {
   generateJamaicaProcurementCsv,
   JamaicaMaterialItem,
   MATERIAL_CATEGORIES,
+  MATERIAL_PRICE_SOURCES,
   MaterialCategory,
+  MaterialPriceSource,
+  PRICE_SOURCE_LABELS,
 } from '../lib/jamaicaMarketPricing';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 
@@ -55,6 +58,7 @@ interface MaterialDraft {
   bestSupplierMoq: string;
   leadTimeDays: number;
   marketNote: string;
+  priceSource: MaterialPriceSource;
 }
 
 const EMPTY_DRAFT: MaterialDraft = {
@@ -75,6 +79,7 @@ const EMPTY_DRAFT: MaterialDraft = {
   bestSupplierMoq: '25 units',
   leadTimeDays: 3,
   marketNote: '',
+  priceSource: 'manual',
 };
 
 const MODAL_INPUT =
@@ -159,6 +164,7 @@ export function AdminJamaicaMaterialsPanel({
       bestSupplierMoq: item.bestSupplierMoq,
       leadTimeDays: item.leadTimeDays,
       marketNote: item.marketNote,
+      priceSource: item.priceSource ?? 'estimated',
     });
     setErrorMsg(null);
   };
@@ -248,6 +254,20 @@ export function AdminJamaicaMaterialsPanel({
               market averages, active yard purchasing price, landed acquisition cost (freight &amp; handling),
               best-priced potential Jamaican suppliers, and scalable savings across multi-house runs.
             </p>
+            <div
+              data-testid="jm-price-source-legend"
+              className="mt-2.5 flex flex-wrap items-center gap-2 text-[10px] font-mono"
+            >
+              <span className="px-2 py-0.5 rounded-full bg-[#F7F8F7] border border-[#E3E5E2] text-[#5F6368]">
+                Estimated Benchmark = seeded reference index (not a live supplier quote)
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#FDF3E7] border border-[#E6C7A3] text-[#8F5B30]">
+                Manual Yard Entry = staff-updated yard rate
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#E7F4EC] border border-[#C3E2CF] text-[#1F6E43]">
+                Verified Supplier Quote = confirmed pro-forma invoice
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -287,7 +307,7 @@ export function AdminJamaicaMaterialsPanel({
         {/* Interactive Build Scale Selector + GCT Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#E3E5E2]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] text-[#5F6368]">Build Scale (Base 9×7):</span>
+            <span className="font-mono text-[11px] text-[#5F6368]">Build Scale (Residence 9×6):</span>
             {[1, 5, 10, 25].map((n) => (
               <button
                 key={n}
@@ -555,9 +575,21 @@ export function AdminJamaicaMaterialsPanel({
                 return (
                   <tr key={item.id} className="hover:bg-[#F7F8F7] transition-colors align-top">
                     <td className="py-3.5 px-4 max-w-[270px]">
-                      <div className="flex items-center gap-2 font-mono text-[10px]">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
                         <span className="text-[#8F5B30] font-semibold">{item.sku}</span>
                         <span className="text-[#5F6368]">· {item.category}</span>
+                        <span
+                          data-testid={`material-price-source-${item.id}`}
+                          className={`px-1.5 py-0.5 rounded-full border text-[9px] font-semibold ${
+                            (item.priceSource ?? 'estimated') === 'verified'
+                              ? 'bg-[#E7F4EC] border-[#C3E2CF] text-[#1F6E43]'
+                              : (item.priceSource ?? 'estimated') === 'manual'
+                                ? 'bg-[#FDF3E7] border-[#E6C7A3] text-[#8F5B30]'
+                                : 'bg-[#F7F8F7] border-[#E3E5E2] text-[#5F6368]'
+                          }`}
+                        >
+                          {PRICE_SOURCE_LABELS[item.priceSource ?? 'estimated']}
+                        </span>
                       </div>
                       <p className="font-semibold text-[#131314] mt-0.5 leading-snug">
                         {item.name}
@@ -816,7 +848,7 @@ export function AdminJamaicaMaterialsPanel({
                 </div>
               </div>
 
-              <div className="sm:col-span-2">
+              <div>
                 <label className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
                   Cassette System Usage
                 </label>
@@ -826,6 +858,25 @@ export function AdminJamaicaMaterialsPanel({
                   onChange={(e) => setDraft((d) => ({ ...d, cassetteUsage: e.target.value }))}
                   className={MODAL_INPUT}
                 />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
+                  Price Source Verification
+                </label>
+                <select
+                  value={draft.priceSource}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, priceSource: e.target.value as MaterialPriceSource }))
+                  }
+                  className={MODAL_INPUT}
+                >
+                  {MATERIAL_PRICE_SOURCES.map((src) => (
+                    <option key={src} value={src}>
+                      {PRICE_SOURCE_LABELS[src]}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="p-4 rounded-[22px] bg-[#EFF1EE] space-y-3">

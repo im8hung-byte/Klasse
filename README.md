@@ -84,7 +84,7 @@ Alternatively, set `ADMIN_EMAIL` and `ADMIN_PASSCODE` (plus any brand/pricing va
   npm run dev
   ```
   Locally, when `DATABASE_URL` is unset, data persists to `./data/jackshill.sqlite`. Delete `./data/jackshill.sqlite` to re-test the fresh first-run setup flow.
-- **Run Unit Tests**:
+- **Run All Tests** (runs `tsx --test src/lib/*.test.ts server/backend.test.ts`):
   ```bash
-  npx tsx --test src/lib/cassetteMath.test.ts server/backend.test.ts
+  npm test
   ```

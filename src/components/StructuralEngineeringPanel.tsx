@@ -107,7 +107,7 @@ export function StructuralEngineeringPanel({
             </span>
           </div>
           <p className="font-mono text-[11px] text-[#C4C7C5]">
-            Live Demand/Capacity model for {metrics.baysX}×{metrics.baysZ || 1} bays ({metrics.footprintSqFt} sq ft) ·{' '}
+            Live Demand/Capacity model for {metrics.baysX}×{metrics.baysZ} bays ({metrics.footprintSqFt} sq ft) ·{' '}
             {config.specSystem === 'jackshill-live' ? '50×98" Steel-Corner Spec' : '50×90" Locked Timber'} · Site slope {inputs.slopePitchDeg}° (Kzt {report.kzt})
           </p>
         </div>

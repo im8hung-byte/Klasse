@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ChevronRight,
@@ -18,6 +18,7 @@ import {
   cycleUpperBay,
   FLOOR_VARIANT_META,
   FloorBayType,
+  HOUSE_PRESETS,
   InteriorPartitionLayout,
   normalizeFloorBays,
   normalizeRoofBays,
@@ -37,6 +38,7 @@ import {
 import { syncAllCassetteArrays } from './lib/cassetteSwaps';
 import {
   decodeConfigFromShareParam,
+  encodeConfigToShareParam,
   extractCfgParamFromHash,
   PARCEL_PRESETS,
   ParcelPreset,
@@ -51,7 +53,6 @@ import {
 import {
   applyLiveFxRates,
   CurrencyCode,
-  getFxReferenceNote,
   loadSavedCurrency,
   saveSelectedCurrency,
   subscribeFxUpdates,
@@ -61,34 +62,74 @@ import {
   AppPortal,
   CommandPaletteAction,
   CustomerPage,
-  parseHashToRoute,
+  parseLocationToRoute,
   PRIMARY_CUSTOMER_NAV,
-  routeToHash,
+  routeToPath,
 } from './lib/navigationIndex';
 import {
   api,
+  CustomerOrderSummary,
+  CustomerUser,
+  DatabaseBackupSnapshot,
   FactoryApiPayload,
+  SavedProject,
   StaffRole,
   StaffUser,
 } from './lib/apiClient';
 import { MonographHome } from './components/MonographHome';
-import { HouseBuilderWorkspace } from './components/HouseBuilderWorkspace';
-import { CatalogueIndexWorkspace } from './components/CatalogueIndexWorkspace';
-import { FactoryWorkspace, StaffSectionTab } from './components/FactoryWorkspace';
-import { BooksAndFounderWorkspace } from './components/BooksAndFounderWorkspace';
-import { CustomerTrackOrderView } from './components/CustomerTrackOrderView';
-import { StaffAuthGate } from './components/StaffAuthGate';
-import { RequestDrawer } from './components/RequestDrawer';
-import { ArchitectGuideWorkspace } from './components/ArchitectGuideWorkspace';
-import { QuickJumpPalette } from './components/QuickJumpPalette';
+import type { StaffSectionTab } from './components/FactoryWorkspace';
 import { CassetteEmblemIcon } from './components/BrandIcons';
 import { CurrencySelector } from './components/CurrencySelector';
 
-const STAFF_TOKEN_KEY = 'jackshill_staff_session_token_v1';
+const HouseBuilderWorkspace = lazy(() =>
+  import('./components/HouseBuilderWorkspace').then((m) => ({ default: m.HouseBuilderWorkspace })),
+);
+const CatalogueIndexWorkspace = lazy(() =>
+  import('./components/CatalogueIndexWorkspace').then((m) => ({ default: m.CatalogueIndexWorkspace })),
+);
+const FactoryWorkspace = lazy(() =>
+  import('./components/FactoryWorkspace').then((m) => ({ default: m.FactoryWorkspace })),
+);
+const BooksAndFounderWorkspace = lazy(() =>
+  import('./components/BooksAndFounderWorkspace').then((m) => ({ default: m.BooksAndFounderWorkspace })),
+);
+const CustomerTrackOrderView = lazy(() =>
+  import('./components/CustomerTrackOrderView').then((m) => ({ default: m.CustomerTrackOrderView })),
+);
+const CustomerDashboardWorkspace = lazy(() =>
+  import('./components/CustomerDashboardWorkspace').then((m) => ({ default: m.CustomerDashboardWorkspace })),
+);
+const StaffAuthGate = lazy(() =>
+  import('./components/StaffAuthGate').then((m) => ({ default: m.StaffAuthGate })),
+);
+const RequestDrawer = lazy(() =>
+  import('./components/RequestDrawer').then((m) => ({ default: m.RequestDrawer })),
+);
+const QuickJumpPalette = lazy(() =>
+  import('./components/QuickJumpPalette').then((m) => ({ default: m.QuickJumpPalette })),
+);
+
+const STUDIO_CONFIG_STORAGE_KEY = 'jackshill_studio_config_v1';
+
+function WorkspaceSuspenseFallback({ label = 'Loading workspace...' }: { label?: string }) {
+  return (
+    <div
+      className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-24 flex flex-col items-center justify-center gap-3 text-center"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="w-8 h-8 rounded-full border-2 border-[#131314]/20 border-t-[#131314] animate-spin" />
+      <p className="font-mono text-xs text-[#5E6063]">{label}</p>
+    </div>
+  );
+}
 
 export function App() {
   const initialRoute = useMemo(
-    () => (typeof window !== 'undefined' ? parseHashToRoute(window.location.hash) : { portal: 'customer' as AppPortal, customerPage: 'overview' as CustomerPage }),
+    () =>
+      typeof window !== 'undefined'
+        ? parseLocationToRoute(window.location.pathname, window.location.hash)
+        : { portal: 'customer' as AppPortal, customerPage: 'overview' as CustomerPage },
     [],
   );
   const [portal, setPortal] = useState<AppPortal>(initialRoute.portal);
@@ -141,26 +182,41 @@ export function App() {
     () => withDisplayCurrency(siteSettings, displayCurrency),
     [siteSettings, displayCurrency, fxVersion],
   );
-  const fxReferenceNote = useMemo(
-    () => getFxReferenceNote(displayCurrency),
-    [displayCurrency, fxVersion],
-  );
   const [needsFirstRunSetup, setNeedsFirstRunSetup] = useState(false);
   const [oneTimeSetupAvailable, setOneTimeSetupAvailable] = useState(false);
   const [setupLoginEmail, setSetupLoginEmail] = useState('setup@initial.local');
   const [devSetupCode, setDevSetupCode] = useState<string | null>(null);
 
-  // House builder state (hydrates automatically from #studio?cfg=... share links) with 25-step Undo/Redo
+  // House builder state (hydrates from #studio?cfg=... share links or localStorage session) with 25-step Undo/Redo
   const [config, setConfigRaw] = useState<ConfigState>(() => {
     if (typeof window !== 'undefined') {
-      const cfgParam = extractCfgParamFromHash(window.location.hash);
+      const searchCfg = new URLSearchParams(window.location.search).get('cfg');
+      const cfgParam = searchCfg || extractCfgParamFromHash(window.location.hash);
       if (cfgParam) {
         const decoded = decodeConfigFromShareParam(cfgParam);
         if (decoded) return decoded;
       }
+      try {
+        const saved = window.localStorage.getItem(STUDIO_CONFIG_STORAGE_KEY);
+        if (saved) {
+          const decoded = decodeConfigFromShareParam(saved);
+          if (decoded) return decoded;
+        }
+      } catch {
+        // Ignore private browsing storage restrictions
+      }
     }
     return createInitialConfig('base', 'locked-timber');
   });
+
+  // Persist active configuration for seamless session continuity across reloads
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STUDIO_CONFIG_STORAGE_KEY, encodeConfigToShareParam(config));
+    } catch {
+      // Ignore storage quota or private browsing errors
+    }
+  }, [config]);
   const [configHistory, setConfigHistory] = useState<{ past: ConfigState[]; future: ConfigState[] }>({
     past: [],
     future: [],
@@ -214,14 +270,8 @@ export function App() {
   const [drawerMode, setDrawerMode] = useState<'house' | 'cassettes'>('house');
   const [lastOrderRef, setLastOrderRef] = useState<{ id: string; email: string } | null>(null);
 
-  // Staff Authentication & SQL Factory State
-  const [staffToken, setStaffToken] = useState<string | null>(() => {
-    try {
-      return sessionStorage.getItem(STAFF_TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  });
+  // Staff Authentication & SQL Factory State (in-memory token + HttpOnly cookie persistence)
+  const [staffToken, setStaffToken] = useState<string | null>(null);
   const [staffUser, setStaffUser] = useState<StaffUser | null>(null);
   const [hasAdmin, setHasAdmin] = useState<boolean>(true);
   const [envAdminConfigured, setEnvAdminConfigured] = useState<boolean>(false);
@@ -229,6 +279,15 @@ export function App() {
   const [factoryState, setFactoryState] = useState<FactoryApiPayload | null>(null);
   const [factoryLoading, setFactoryLoading] = useState<boolean>(false);
   const [factoryError, setFactoryError] = useState<string | null>(null);
+
+  // Customer Account & SQL-Persisted Projects State (in-memory token + HttpOnly cookie persistence)
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [customerUser, setCustomerUser] = useState<CustomerUser | null>(null);
+  const [customerAuthLoading, setCustomerAuthLoading] = useState<boolean>(true);
+  const [savedProjects, setSavedProjects] = useState<SavedProject[]>([]);
+  const [customerOrders, setCustomerOrders] = useState<CustomerOrderSummary[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState<boolean>(false);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
   const metrics = useMemo(
     () =>
@@ -252,19 +311,56 @@ export function App() {
     );
   }, [pieceBag, siteSettings.piecePrices]);
 
-  // Sync document title cleanly with configured studio name
+  // Sync document title & OpenGraph/meta description dynamically per route
   useEffect(() => {
-    document.title = siteSettings.studioName.replace(/\s*⚡$/u, '').trim();
-  }, [siteSettings.studioName]);
+    const studioTitle = siteSettings.studioName.replace(/\s*⚡$/u, '').trim();
+    const pageMeta = ALL_PAGE_META[customerPage];
+    const nextTitle =
+      portal === 'staff'
+        ? `Staff & Mill Operations · ${studioTitle}`
+        : customerPage === 'overview'
+          ? studioTitle
+          : `${pageMeta.label} · ${studioTitle}`;
+    const nextDescription =
+      portal === 'staff'
+        ? 'Protected mill scheduling, Jamaican material costing, audit logs, and database backup console.'
+        : pageMeta.description;
 
-  // Load generic SQL site configuration & auth status on startup
+    document.title = nextTitle;
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.setAttribute('content', content);
+    };
+    setMeta('meta[name="description"]', nextDescription);
+    setMeta('meta[property="og:title"]', nextTitle);
+    setMeta('meta[property="og:description"]', nextDescription);
+  }, [siteSettings.studioName, portal, customerPage]);
+
+  const loadCustomerWorkspaceData = useCallback(async (token: string | null) => {
+    setProjectsLoading(true);
+    try {
+      const [projRes, ordRes] = await Promise.all([
+        api.listProjects(token),
+        api.listCustomerOrders(token),
+      ]);
+      setSavedProjects(projRes.projects);
+      setCustomerOrders(ordRes.orders);
+    } catch {
+      // ignore if session expired
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, []);
+
+  // Load generic SQL site configuration, staff HttpOnly session, and customer HttpOnly session on startup
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [cfgRes, authRes] = await Promise.all([
+        const [cfgRes, authRes, custRes] = await Promise.all([
           api.getConfig(),
           api.getAuthStatus(staffToken),
+          api.customerMe(customerToken),
         ]);
         if (!active) return;
 
@@ -280,24 +376,31 @@ export function App() {
           setStaffUser(authRes.user);
         } else if (staffToken) {
           setStaffToken(null);
-          try {
-            sessionStorage.removeItem(STAFF_TOKEN_KEY);
-          } catch {
-            // ignore
-          }
+        }
+
+        if (custRes.user) {
+          setCustomerUser(custRes.user);
+          void loadCustomerWorkspaceData(customerToken);
+        } else {
+          setCustomerUser(null);
+          setSavedProjects([]);
+          setCustomerOrders([]);
         }
       } catch {
         // ignore transient startup check failure
       } finally {
-        if (active) setAuthChecking(false);
+        if (active) {
+          setAuthChecking(false);
+          setCustomerAuthLoading(false);
+        }
       }
     })();
     return () => {
       active = false;
     };
-  }, [staffToken]);
+  }, [staffToken, customerToken, loadCustomerWorkspaceData]);
 
-  const loadFactoryData = useCallback(async (token: string) => {
+  const loadFactoryData = useCallback(async (token: string | null) => {
     setFactoryLoading(true);
     setFactoryError(null);
     try {
@@ -311,16 +414,17 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (portal === 'staff' && staffToken && staffUser && staffUser.role !== 'setup') {
-      loadFactoryData(staffToken);
+    if (portal === 'staff' && staffUser && staffUser.role !== 'setup') {
+      void loadFactoryData(staffToken);
     }
   }, [portal, staffToken, staffUser, loadFactoryData]);
 
-  // Sync browser Back/Forward with URL hash (including shared #studio?cfg=... links)
+  // Sync browser Back/Forward with clean History API URLs AND legacy #hash links (including ?cfg=...)
   useEffect(() => {
-    const onHashChange = () => {
-      const next = parseHashToRoute(window.location.hash);
-      const cfgParam = extractCfgParamFromHash(window.location.hash);
+    const syncFromLocation = () => {
+      const next = parseLocationToRoute(window.location.pathname, window.location.hash);
+      const searchCfg = new URLSearchParams(window.location.search).get('cfg');
+      const cfgParam = searchCfg || extractCfgParamFromHash(window.location.hash);
       if (cfgParam) {
         const decoded = decodeConfigFromShareParam(cfgParam);
         if (decoded) setConfig(decoded);
@@ -329,8 +433,12 @@ export function App() {
       setCustomerPage(next.customerPage);
       setMobileMenuOpen(false);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, []);
 
   // Global ⌘K / Ctrl+K shortcut for Quick Jump Command Palette
@@ -345,11 +453,14 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // --- Navigation Helpers ---
-  const pushRouteHash = (nextPortal: AppPortal, nextPage: CustomerPage) => {
-    const nextHash = routeToHash({ portal: nextPortal, customerPage: nextPage });
-    if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
-      window.history.pushState(null, '', nextHash);
+  // --- Navigation Helpers (Clean History API Paths) ---
+  const pushRouteUrl = (nextPortal: AppPortal, nextPage: CustomerPage) => {
+    const nextPath = routeToPath({ portal: nextPortal, customerPage: nextPage });
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.pathname !== nextPath || window.location.hash !== '')
+    ) {
+      window.history.pushState(null, '', nextPath);
     }
   };
 
@@ -358,14 +469,14 @@ export function App() {
     setCustomerPage(page);
     setMobileMenuOpen(false);
     if (page !== 'catalogue') setHighlightedCassette(null);
-    pushRouteHash('customer', page);
+    pushRouteUrl('customer', page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openStaffPortal = () => {
     setPortal('staff');
     setMobileMenuOpen(false);
-    pushRouteHash('staff', customerPage);
+    pushRouteUrl('staff', customerPage);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -629,9 +740,13 @@ export function App() {
     siteAttachments?: { fileName: string; dataUrl: string }[];
   }) => {
     const isBag = drawerMode === 'cassettes';
+    const presetName = HOUSE_PRESETS[config.presetId].name;
+    const specLabel = config.specSystem === 'locked-timber' ? '50×90 Locked' : '50×98 Live';
     const summaryTitle = isBag
       ? `Cassette Yard Order (${bagTotalPieces} pcs)`
-      : `${config.presetId.toUpperCase()} · ${metrics.baysX}×${metrics.baysZ || 1} Bays (${config.specSystem === 'locked-timber' ? '50×90 Locked' : '50×98 Live'})`;
+      : config.presetId === 'one-piece'
+        ? `${presetName} · 1 Standalone Cassette (${specLabel})`
+        : `${presetName} · ${metrics.baysX}×${metrics.baysZ} Bays (${specLabel})`;
     const cassetteCount = isBag ? Math.max(1, bagTotalPieces) : metrics.totalCassettes;
     const totalJmd = isBag ? bagTotalJmd : metrics.grandTotalJmd;
 
@@ -645,12 +760,98 @@ export function App() {
       cassetteCount,
       totalJmd,
       notes: payload.notes,
+      config: isBag ? undefined : (config as unknown as Record<string, unknown>),
+      cassetteQuantities: isBag ? pieceBag : undefined,
       siteAttachments: payload.siteAttachments,
     });
 
     setLastOrderRef({ id: orderId, email: payload.email });
     if (isBag) handleClearBag();
+    if (customerUser) {
+      void loadCustomerWorkspaceData(customerToken);
+    }
     return orderId;
+  };
+
+  // --- Customer Account & Saved Projects Handlers ---
+  const handleCustomerLogin = async (payload: { email: string; password: string }) => {
+    const res = await api.customerLogin(payload);
+    setCustomerToken(res.token);
+    setCustomerUser(res.user);
+    await loadCustomerWorkspaceData(res.token);
+  };
+
+  const handleCustomerRegister = async (payload: {
+    fullName: string;
+    email: string;
+    password: string;
+  }) => {
+    const res = await api.customerRegister(payload);
+    setCustomerToken(res.token);
+    setCustomerUser(res.user);
+    await loadCustomerWorkspaceData(res.token);
+  };
+
+  const handleCustomerLogout = async () => {
+    try {
+      await api.customerLogout(customerToken);
+    } catch {
+      // ignore
+    }
+    setCustomerToken(null);
+    setCustomerUser(null);
+    setSavedProjects([]);
+    setCustomerOrders([]);
+    setActiveProjectId(null);
+  };
+
+  const handleCreateNamedProject = async (name: string, notes: string) => {
+    const res = await api.createProject(customerToken, { name, config, notes });
+    if (res.project) {
+      setActiveProjectId(res.project.id);
+    }
+    await loadCustomerWorkspaceData(customerToken);
+  };
+
+  const handleSaveStudioProject = async (overrideName?: string) => {
+    const existing = activeProjectId
+      ? savedProjects.find((p) => p.id === activeProjectId)
+      : null;
+    if (existing && !overrideName) {
+      await api.updateProject(customerToken, existing.id, { config });
+    } else {
+      const defaultName =
+        overrideName ||
+        `${HOUSE_PRESETS[config.presetId].name} (${new Date().toLocaleDateString()})`;
+      const res = await api.createProject(customerToken, { name: defaultName, config });
+      if (res.project) setActiveProjectId(res.project.id);
+    }
+    await loadCustomerWorkspaceData(customerToken);
+  };
+
+  const handleOpenProjectInStudio = (project: SavedProject) => {
+    setConfigRaw(project.config);
+    setActiveProjectId(project.id);
+    setSelectedBayLabel(`Loaded saved project "${project.name}" (v${project.version})`);
+    navigateCustomer('builder');
+  };
+
+  const handleDuplicateProject = async (projectId: string) => {
+    await api.duplicateProject(customerToken, projectId);
+    await loadCustomerWorkspaceData(customerToken);
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    await api.deleteProject(customerToken, projectId);
+    if (activeProjectId === projectId) setActiveProjectId(null);
+    await loadCustomerWorkspaceData(customerToken);
+  };
+
+  const handleRequestQuoteForProject = (project: SavedProject) => {
+    setConfigRaw(project.config);
+    setActiveProjectId(project.id);
+    setDrawerMode('house');
+    setDrawerOpen(true);
   };
 
   // --- Staff Session & SQL Operations Handlers ---
@@ -662,11 +863,6 @@ export function App() {
   ) => {
     setStaffToken(token);
     setStaffUser(user);
-    try {
-      sessionStorage.setItem(STAFF_TOKEN_KEY, token);
-    } catch {
-      // ignore
-    }
 
     if (requiresSetup || user.role === 'setup') {
       // Keep user in StaffAuthGate which automatically switches to Phase 2 (Variable Setup Wizard)
@@ -680,11 +876,11 @@ export function App() {
     if (updatedSettings) {
       setSiteSettings(sanitizeSiteSettings(updatedSettings));
     }
-    loadFactoryData(token);
+    void loadFactoryData(token);
   };
 
   const handleSaveSiteSettings = async (next: Partial<SiteSettings>) => {
-    if (!staffToken) return;
+    if (!staffUser) return;
     const res = await api.updateSiteSettings(staffToken, next);
     setSiteSettings(sanitizeSiteSettings(res.settings));
     setNeedsFirstRunSetup(false);
@@ -699,22 +895,17 @@ export function App() {
     setStaffToken(null);
     setStaffUser(null);
     setFactoryState(null);
-    try {
-      sessionStorage.removeItem(STAFF_TOKEN_KEY);
-    } catch {
-      // ignore
-    }
     setPortal('customer');
   };
 
-  const withStaffToken = async (fn: (token: string) => Promise<FactoryApiPayload>) => {
-    if (!staffToken) return;
+  const withStaffToken = async (fn: (token: string | null) => Promise<FactoryApiPayload>) => {
+    if (!staffUser) return;
     const next = await fn(staffToken);
     setFactoryState(next);
   };
 
   const handleStaffSendMessage = async (orderId: string, body: string) => {
-    if (!staffToken) return;
+    if (!staffUser) return;
     await api.sendOrderMessage(orderId, body, { token: staffToken });
     await loadFactoryData(staffToken);
   };
@@ -726,15 +917,23 @@ export function App() {
     title: string;
     role: StaffRole;
   }) => {
-    if (!staffToken) return;
+    if (!staffUser) return;
     const next = await api.createStaffMember(staffToken, payload);
     setFactoryState(next);
   };
 
   const handleDeleteStaffMember = async (id: number) => {
-    if (!staffToken) return;
+    if (!staffUser) return;
     const next = await api.deleteStaffMember(staffToken, id);
     setFactoryState(next);
+  };
+
+  const handleRestoreBackup = async (backup: DatabaseBackupSnapshot) => {
+    const res = await api.restoreBackup(staffToken, backup);
+    if (res.factory) {
+      setFactoryState(res.factory);
+    }
+    return { restoredCounts: res.restoredCounts };
   };
 
   // ==================== STAFF / ADMINISTRATION PORTAL ====================
@@ -750,19 +949,21 @@ export function App() {
     }
 
     // Show login OR automated First-Login Variable Wizard when unauthenticated OR in one-time 'setup' session
-    if (!staffToken || !staffUser || staffUser.role === 'setup') {
+    if (!staffUser || staffUser.role === 'setup') {
       return (
-        <StaffAuthGate
-          hasAdmin={hasAdmin}
-          envAdminConfigured={envAdminConfigured}
-          oneTimeSetupAvailable={oneTimeSetupAvailable}
-          setupLoginEmail={setupLoginEmail}
-          devSetupCode={devSetupCode}
-          activeSetupToken={staffUser?.role === 'setup' ? staffToken : null}
-          initialSiteSettings={siteSettings}
-          onAuthenticated={handleAuthenticated}
-          onBackToStorefront={() => navigateCustomer('overview')}
-        />
+        <Suspense fallback={<WorkspaceSuspenseFallback label="Loading staff authentication portal..." />}>
+          <StaffAuthGate
+            hasAdmin={hasAdmin}
+            envAdminConfigured={envAdminConfigured}
+            oneTimeSetupAvailable={oneTimeSetupAvailable}
+            setupLoginEmail={setupLoginEmail}
+            devSetupCode={devSetupCode}
+            activeSetupToken={staffUser?.role === 'setup' ? staffToken : null}
+            initialSiteSettings={siteSettings}
+            onAuthenticated={handleAuthenticated}
+            onBackToStorefront={() => navigateCustomer('overview')}
+          />
+        </Suspense>
       );
     }
 
@@ -838,6 +1039,7 @@ export function App() {
               Loading {siteSettings.millName} database...
             </div>
           ) : factoryState ? (
+            <Suspense fallback={<WorkspaceSuspenseFallback label="Loading Mill Operations Console..." />}>
             <FactoryWorkspace
               activeSection={staffSection}
               onChangeSection={setStaffSection}
@@ -865,7 +1067,12 @@ export function App() {
               }
               onDeleteMaterial={(id) => withStaffToken((t) => api.deleteMaterialCost(t, id))}
               onResetMaterials={() => withStaffToken((t) => api.resetMaterialCosts(t))}
+              onFetchAuditLogs={async () => (await api.getAuditLogs(staffToken)).logs}
+              onFetchSystemHealth={() => api.getSystemHealth(staffToken)}
+              onDownloadBackup={() => api.downloadBackup(staffToken)}
+              onRestoreBackup={handleRestoreBackup}
             />
+            </Suspense>
           ) : null}
         </main>
       </div>
@@ -967,7 +1174,7 @@ export function App() {
               }}
               className="h-9 inline-flex items-center gap-1.5 px-3.5 sm:px-4 rounded-full text-xs font-semibold bg-[#F2F3F1] text-[#131314] hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>{customerPage === 'builder' ? 'Request' : '3D Studio'}</span>
+              <span>{customerPage === 'builder' ? 'Request' : 'Reality Studio'}</span>
               <ArrowRight className="hidden sm:block w-3.5 h-3.5" aria-hidden="true" />
             </button>
 
@@ -1031,55 +1238,9 @@ export function App() {
         )}
       </header>
 
-      {/* Soft Tonal Google Carbon Wayfinding Strip on Inner Workspaces */}
-      {customerPage !== 'overview' && (
-        <div className="px-3 sm:px-5 pt-1">
-          <div className="mx-auto max-w-[1440px] rounded-2xl bg-[#EFF1EE] px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => navigateCustomer('overview')}
-                className="text-[#5E6063] hover:text-[#131314] font-medium transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Overview
-              </button>
-              <span className="text-[#8E918F]" aria-hidden="true">/</span>
-              <span className="font-semibold text-[#131314] whitespace-nowrap">
-                {activePageMeta.label}
-              </span>
-              <span className="hidden md:inline text-[#8E918F]" aria-hidden="true">·</span>
-              <span className="hidden md:inline text-[#5E6063] truncate">
-                {activePageMeta.description}
-              </span>
-            </nav>
-
-            <div className="flex items-center gap-4 shrink-0">
-              {customerPage !== 'track' && (
-                <button
-                  type="button"
-                  onClick={() => navigateCustomer('track')}
-                  className="text-[#5E6063] hover:text-[#131314] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  Track Order
-                </button>
-              )}
-              {activePageMeta.nextPage && (
-                <button
-                  type="button"
-                  onClick={() => navigateCustomer(activePageMeta.nextPage!)}
-                  className="inline-flex items-center gap-1 font-semibold text-[#131314] hover:text-[#8F5B30] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>Next: {activePageMeta.nextLabel}</span>
-                  <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Active Customer Page with Subtle Settle Transition */}
+      {/* Active Customer Page with Subtle Settle Transition & Route-Level Suspense */}
       <main key={customerPage} className="flex-1 animate-page-enter">
+        <Suspense fallback={<WorkspaceSuspenseFallback label={`Loading ${activePageMeta.label}...`} />}>
         {customerPage === 'overview' && (
           <MonographHome
             activeSpecSystem={config.specSystem}
@@ -1092,21 +1253,43 @@ export function App() {
               if (code) setHighlightedCassette(code);
               navigateCustomer('catalogue');
             }}
-            onOpenBrief={() => navigateCustomer('brief')}
             onOpenLibrary={() => navigateCustomer('library')}
             onOpenTrack={() => navigateCustomer('track')}
             onOpenStaffPortal={openStaffPortal}
           />
         )}
 
-        {customerPage === 'brief' && (
-          <ArchitectGuideWorkspace
+        {customerPage === 'dashboard' && (
+          <CustomerDashboardWorkspace
+            customerUser={customerUser}
+            customerAuthLoading={customerAuthLoading}
+            projects={savedProjects}
+            orders={customerOrders}
+            projectsLoading={projectsLoading}
+            activeProjectId={activeProjectId}
+            currentConfig={config}
+            currentMetrics={metrics}
             siteSettings={effectiveSiteSettings}
-            onOpenBuilder={(presetId) => {
-              if (presetId) handleSelectPreset(presetId);
+            onLogin={handleCustomerLogin}
+            onRegister={handleCustomerRegister}
+            onLogout={handleCustomerLogout}
+            onRefresh={() => loadCustomerWorkspaceData(customerToken)}
+            onSaveCurrentAsProject={handleCreateNamedProject}
+            onOpenProjectInStudio={handleOpenProjectInStudio}
+            onDuplicateProject={handleDuplicateProject}
+            onDeleteProject={handleDeleteProject}
+            onRequestQuoteForProject={handleRequestQuoteForProject}
+            onOpenPresetInStudio={(presetId) => {
+              handleSelectPreset(presetId);
+              setActiveProjectId(null);
               navigateCustomer('builder');
             }}
+            onTrackOrder={(orderId, email) => {
+              setLastOrderRef({ id: orderId, email });
+              navigateCustomer('track');
+            }}
             onOpenCatalogue={() => navigateCustomer('catalogue')}
+            onOpenStaffPortal={openStaffPortal}
           />
         )}
 
@@ -1162,12 +1345,17 @@ export function App() {
             canRedo={configHistory.future.length > 0}
             onUndo={handleUndoConfig}
             onRedo={handleRedoConfig}
+            customerSignedIn={Boolean(customerUser)}
+            activeProjectName={
+              savedProjects.find((p) => p.id === activeProjectId)?.name ?? null
+            }
+            onSaveProject={handleSaveStudioProject}
+            onOpenDashboard={() => navigateCustomer('dashboard')}
           />
         )}
 
         {customerPage === 'library' && (
           <BooksAndFounderWorkspace
-            activeSpecSystem={config.specSystem}
             siteSettings={effectiveSiteSettings}
           />
         )}
@@ -1181,6 +1369,7 @@ export function App() {
             siteSettings={effectiveSiteSettings}
           />
         )}
+        </Suspense>
       </main>
 
       {/* Google Carbon Expressive Sculptural Footer */}
@@ -1216,7 +1405,7 @@ export function App() {
                   onClick={() => navigateCustomer('builder')}
                   className="hover:text-[#D9A77A] transition-colors cursor-pointer"
                 >
-                  3D House &amp; Site Configurator
+                  Reality Street View &amp; Site Configurator
                 </button>
                 <button
                   type="button"
@@ -1224,13 +1413,6 @@ export function App() {
                   className="hover:text-[#D9A77A] transition-colors cursor-pointer"
                 >
                   Complete Cassette Index ({effectiveSiteSettings.currencyCode})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateCustomer('brief')}
-                  className="hover:text-[#D9A77A] transition-colors cursor-pointer"
-                >
-                  10-Picture Architect Guide &amp; Website Brief
                 </button>
                 <button
                   type="button"
@@ -1251,10 +1433,7 @@ export function App() {
 
             <div className="md:col-span-3 space-y-3 text-xs">
               <p className="font-mono text-[11px] text-[#8E918F]">
-                Yard Operations &amp; Tools
-              </p>
-              <p className="text-[#C4C7C5] leading-relaxed">
-                Mill scheduling, CNC operations, and order administration are protected behind staff credentials.
+                Kingston Mill
               </p>
               <div className="flex flex-col items-start gap-2.5 pt-1">
                 <button
@@ -1263,15 +1442,7 @@ export function App() {
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#282A2C] text-[#F2F3F1] hover:bg-[#383A3D] transition-colors cursor-pointer"
                 >
                   <Lock className="w-3.5 h-3.5 text-[#D9A77A]" aria-hidden="true" />
-                  {needsFirstRunSetup ? 'Launch One-Time Setup' : 'Staff & Admin Portal'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickJumpOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-xs text-[#C4C7C5] hover:text-white transition-colors cursor-pointer"
-                >
-                  <Search className="w-3.5 h-3.5" aria-hidden="true" />
-                  Quick Jump Navigation (⌘K)
+                  Staff Portal
                 </button>
               </div>
             </div>
@@ -1279,54 +1450,55 @@ export function App() {
 
           <div className="border-t border-white/[0.08] bg-[#1E1F20] rounded-b-[32px] py-4 px-6 sm:px-10">
             <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#C4C7C5]">
-              <span>
-                {fxReferenceNote
-                  ? fxReferenceNote
-                  : `All rates published in ${effectiveSiteSettings.currencyCode} (${effectiveSiteSettings.currencySymbol}). Request-only yard requisition.`}
+              <CurrencySelector
+                value={displayCurrency}
+                onChange={handleSelectCurrency}
+                onRefreshRates={handleRefreshFxRates}
+                variant="dark-bar"
+                direction="up"
+              />
+              <span className="font-mono tabular-nums text-white">
+                {formatMoney(metrics.grandTotalJmd, effectiveSiteSettings)}
               </span>
-              <div className="flex items-center gap-3">
-                <CurrencySelector
-                  value={displayCurrency}
-                  onChange={handleSelectCurrency}
-                  onRefreshRates={handleRefreshFxRates}
-                  variant="dark-bar"
-                  direction="up"
-                />
-                <span className="font-mono tabular-nums text-white">
-                  Active Studio Estimate: {formatMoney(metrics.grandTotalJmd, effectiveSiteSettings)}
-                </span>
-              </div>
             </div>
           </div>
         </div>
       </footer>
 
       {/* Quick Jump Command Palette (⌘K) */}
-      <QuickJumpPalette
-        isOpen={quickJumpOpen}
-        needsFirstRunSetup={needsFirstRunSetup}
-        brandName={siteSettings.brandName}
-        onClose={() => setQuickJumpOpen(false)}
-        onSelectAction={handleQuickJumpAction}
-      />
+      {quickJumpOpen && (
+        <Suspense fallback={null}>
+          <QuickJumpPalette
+            isOpen={quickJumpOpen}
+            needsFirstRunSetup={needsFirstRunSetup}
+            brandName={siteSettings.brandName}
+            onClose={() => setQuickJumpOpen(false)}
+            onSelectAction={handleQuickJumpAction}
+          />
+        </Suspense>
+      )}
 
       {/* Request-Only Requisition Drawer */}
-      <RequestDrawer
-        isOpen={drawerOpen}
-        mode={drawerMode}
-        config={config}
-        metrics={metrics}
-        pieceBag={pieceBag}
-        selectedParcel={selectedParcel}
-        siteSettings={effectiveSiteSettings}
-        onClose={() => setDrawerOpen(false)}
-        onSubmitOrder={handleSubmitOrder}
-        onTrackOrder={(orderId, email) => {
-          setLastOrderRef({ id: orderId, email });
-          setDrawerOpen(false);
-          navigateCustomer('track');
-        }}
-      />
+      {drawerOpen && (
+        <Suspense fallback={null}>
+          <RequestDrawer
+            isOpen={drawerOpen}
+            mode={drawerMode}
+            config={config}
+            metrics={metrics}
+            pieceBag={pieceBag}
+            selectedParcel={selectedParcel}
+            siteSettings={effectiveSiteSettings}
+            onClose={() => setDrawerOpen(false)}
+            onSubmitOrder={handleSubmitOrder}
+            onTrackOrder={(orderId, email) => {
+              setLastOrderRef({ id: orderId, email });
+              setDrawerOpen(false);
+              navigateCustomer('track');
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

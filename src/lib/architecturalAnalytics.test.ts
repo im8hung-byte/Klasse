@@ -15,11 +15,11 @@ test('computeEnvelopePerformance derives exact dry weight, daylight, ventilation
   const metrics = computeHouseMetrics(cfg);
   const perf = computeEnvelopePerformance(cfg, metrics);
 
-  assert.equal(perf.totalPerimeterBays, 32);
-  assert.ok(perf.totalWeightLbs > 7000, 'Base residence total cassette dry weight exceeds 7,000 lbs (7,554 lbs for 100 pcs)');
+  assert.equal(perf.totalPerimeterBays, 30);
+  assert.ok(perf.totalWeightLbs > 7000, 'Base residence total cassette dry weight exceeds 7,000 lbs (96 pcs)');
   assert.equal(perf.twoPersonCarryTrips, metrics.totalCassettes);
   assert.ok(perf.flatbedLoads >= 2, 'Base residence requires multiple 18-ft flatbed loads');
-  assert.ok(perf.concealedM12Bolts >= 128, 'Base residence requires 4 M12 bolts per vertical wall seam');
+  assert.ok(perf.concealedM12Bolts >= 120, 'Base residence requires 4 M12 bolts per vertical wall seam');
   assert.ok(perf.daylightRatioPct > 0 && perf.daylightRatioPct <= 100);
   assert.ok(perf.ventilationOpennessPct > 0 && perf.ventilationOpennessPct <= 100);
   assert.equal(perf.reversibleEquityJmd, metrics.cassettesAndHardwareSubtotalJmd);
@@ -44,10 +44,10 @@ test('computeBagLogistics calculates empty and populated starter kit weights and
   const fenceKit = CATALOGUE_STARTER_KITS[0];
   const populatedBag = { ...emptyBag, ...fenceKit.items };
   const fenceLog = computeBagLogistics(populatedBag, DEFAULT_SITE_SETTINGS);
-  assert.equal(fenceLog.totalPieces, 4);
-  assert.equal(fenceLog.totalWeightLbs, 4 * 96);
+  assert.equal(fenceLog.totalPieces, 6);
+  assert.equal(fenceLog.totalWeightLbs, 6 * 96);
   assert.equal(fenceLog.flatbedLoads, 1);
-  assert.equal(fenceLog.concealedM12Bolts, 12); // 3 seams × 4 bolts
+  assert.equal(fenceLog.concealedM12Bolts, 20); // 5 seams × 4 bolts
 });
 
 test('buildStructureComparisonMatrix covers all 6 presets in ascending architectural scale', () => {

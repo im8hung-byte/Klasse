@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   BAY_WIDTH_IN,
@@ -45,6 +46,34 @@ import {
   DETACHED_GARAGE_WIDTH_M,
   getDetachedGarageLayout,
 } from '../lib/garageVehicles3D';
+import {
+  buildPhotographicPanoramaTexture,
+  SUN_LIGHTING_RIG,
+} from '../lib/realityEnvironment';
+import {
+  applyWorldSpaceLawnShader,
+  ArchitecturalFinishShader,
+  getBayWoodTint,
+} from '../lib/photorealShaders';
+import { loadPhotoBackedCedarPbr, PhotoCedarSet } from '../lib/photorealTextures';
+import {
+  attemptCreateWebGpuRenderer,
+  FallbackReason,
+  ProgressiveAssetQueue,
+  RenderBackendKind,
+} from '../lib/renderEngine';
+import {
+  downloadGlbFromObject,
+  registerActiveGlbExporter,
+} from '../lib/glbExport';
+import {
+  BrowserCaptureTier,
+  DeviceQualityProfile,
+  DeviceQualityTier,
+  registerActiveHighResCapturer,
+  renderTiledHighResPng,
+  selectDeviceQualityProfile,
+} from '../lib/browserHighResCapture';
 
 export type CameraViewMode =
   | 'perspective'
@@ -82,13 +111,18 @@ interface HouseViewport3DProps {
   selectedBayLabel?: string | null;
   assemblyTrigger?: number;
   explodedFactor?: number;
+  zoomFactor?: number;
+  resetSignal?: number;
   hideOverlayHud?: boolean;
 }
 
 interface HouseMaterialBank {
   cedarPly: THREE.MeshStandardMaterial;
+  cedarPlyVariants: THREE.MeshStandardMaterial[];
+  cedarDoorLeaf: THREE.MeshStandardMaterial;
   cedarFrame: THREE.MeshStandardMaterial;
   cedarLouver: THREE.MeshStandardMaterial;
+  dadoShadow: THREE.MeshBasicMaterial;
   zincRoof: THREE.MeshStandardMaterial;
   zincTrim: THREE.MeshStandardMaterial;
   concrete: THREE.MeshStandardMaterial;
@@ -179,6 +213,8 @@ export function HouseViewport3D({
   selectedBayLabel,
   assemblyTrigger = 0,
   explodedFactor = 0,
+  zoomFactor = 1,
+  resetSignal = 0,
   hideOverlayHud = false,
 }: HouseViewport3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -190,6 +226,8 @@ export function HouseViewport3D({
   onClickRoofBayRef.current = onClickRoofBay;
   const onClickFloorBayRef = useRef(onClickFloorBay);
   onClickFloorBayRef.current = onClickFloorBay;
+  const zoomFactorRef = useRef(zoomFactor);
+  zoomFactorRef.current = zoomFactor;
 
   const [assemblyHud, setAssemblyHud] = useState<{
     active: boolean;
@@ -199,12 +237,42 @@ export function HouseViewport3D({
   }>({ active: false, stageIdx: 0, stageLabel: '', progressPct: 0 });
   const assemblyCancelRef = useRef<(() => void) | null>(null);
 
+  const [renderMeta, setRenderMeta] = useState<{
+    backend: RenderBackendKind;
+    reason: FallbackReason;
+    qualityTier: DeviceQualityTier;
+    loadPct: number;
+    contextLost: boolean;
+    liveFov: number;
+  }>({
+    backend: 'webgl2',
+    reason: 'webgpu-unavailable',
+    qualityTier: 'high',
+    loadPct: 0,
+    contextLost: false,
+    liveFov: 39,
+  });
+  const [engineReady, setEngineReady] = useState(0);
+
   const sceneRefs = useRef<{
-    renderer: THREE.WebGLRenderer;
+    renderer: {
+      domElement: HTMLCanvasElement;
+      setPixelRatio: (r: number) => void;
+      getPixelRatio?: () => number;
+      setSize: (w: number, h: number, updateStyle?: boolean) => void;
+      render: (scene: THREE.Scene, camera: THREE.Camera) => void;
+      dispose: () => void;
+      toneMappingExposure: number;
+    };
+    activeBackend: RenderBackendKind;
+    qualityProfile: DeviceQualityProfile;
+    baseFov: number;
     composer: EffectComposer | null;
     bloomPass: UnrealBloomPass | null;
-    pmrem: THREE.PMREMGenerator;
+    finishPass: ShaderPass | null;
+    pmrem: THREE.PMREMGenerator | null;
     envRT: THREE.WebGLRenderTarget | null;
+    photoCedar: PhotoCedarSet | null;
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
@@ -238,47 +306,122 @@ export function HouseViewport3D({
   const sunPresetRef = useRef<SunPresetId>(sunPreset);
   sunPresetRef.current = sunPreset;
 
-  // Mount Three.js once with physical sky-derived PMREM IBL, normal-mapped PBR materials,
-  // GPU EffectComposer bloom pipeline, and coalesced on-demand rendering.
+  // Mount Three.js WebGPU primary (with automatic WebGL 2 compatibility fallback),
+  // physical sky-derived IBL, normal-mapped PBR materials, progressive asset queue,
+  // and coalesced on-demand rendering.
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const width = container.clientWidth || 840;
-    const height = container.clientHeight || 540;
+    let disposed = false;
+    let teardownScene: (() => void) | null = null;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
-    const isSoftwareGl = detectSoftwareGl(renderer);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(width, height);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
+    const mountWithEngine = (
+      webgpuCandidate: unknown | null,
+      activeBackend: RenderBackendKind,
+      fallbackReason: FallbackReason,
+    ) => {
+      if (disposed || !container) {
+        (webgpuCandidate as { dispose?: () => void } | null)?.dispose?.();
+        return;
+      }
 
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xd2e3f0, 0.0014);
+      const width = container.clientWidth || 840;
+      const height = container.clientHeight || 540;
+      const isTouchDevice =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches || (navigator.maxTouchPoints ?? 0) > 0);
 
-    // Physical Caribbean sky dome + real sky-derived PMREM environment reflections
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
+      const isWebGpu = activeBackend === 'webgpu' && webgpuCandidate !== null;
+      const webglRenderer = isWebGpu
+        ? null
+        : new THREE.WebGLRenderer({
+            antialias: true,
+            powerPreference: 'high-performance',
+            preserveDrawingBuffer: false,
+          });
+      const isSoftwareGl = webglRenderer ? detectSoftwareGl(webglRenderer) : false;
 
-    const skyTex = createSkyDomeTexture('morning');
-    const initialEnvRT = pmrem.fromEquirectangular(skyTex);
-    scene.environment = initialEnvRT.texture;
+      const qualityProfile = selectDeviceQualityProfile({
+        viewportWidth: width,
+        viewportHeight: height,
+        devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+        isTouch: isTouchDevice,
+        isSoftwareGl,
+        backend: activeBackend,
+        hardwareConcurrency: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+      });
 
-    const skyGeo = new THREE.SphereGeometry(220, 40, 24);
+      setRenderMeta((prev) => ({
+        ...prev,
+        backend: activeBackend,
+        reason: fallbackReason,
+        qualityTier: qualityProfile.tier,
+        loadPct: 25,
+        contextLost: false,
+      }));
+
+      const renderer = (isWebGpu ? webgpuCandidate : webglRenderer) as {
+        domElement: HTMLCanvasElement;
+        setPixelRatio: (r: number) => void;
+        getPixelRatio?: () => number;
+        setSize: (w: number, h: number, updateStyle?: boolean) => void;
+        render: (scene: THREE.Scene, camera: THREE.Camera) => void;
+        dispose: () => void;
+        toneMapping: number;
+        toneMappingExposure: number;
+        shadowMap?: { enabled: boolean; type: THREE.ShadowMapType };
+        capabilities?: { getMaxAnisotropy?: () => number };
+        backend?: { device?: { lost?: Promise<{ reason?: string; message?: string }> } };
+      };
+
+      if (webglRenderer) {
+        webglRenderer.setPixelRatio(qualityProfile.pixelRatioCap);
+        webglRenderer.setSize(width, height);
+        webglRenderer.outputColorSpace = THREE.SRGBColorSpace;
+        webglRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+        webglRenderer.toneMappingExposure = 1.08;
+        webglRenderer.shadowMap.enabled = qualityProfile.enableShadows;
+        webglRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      } else {
+        renderer.setPixelRatio(qualityProfile.pixelRatioCap);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+        if (renderer.shadowMap) {
+          renderer.shadowMap.enabled = qualityProfile.enableShadows;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        }
+      }
+      renderer.domElement.style.touchAction = 'none';
+      renderer.domElement.style.display = 'block';
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      container.replaceChildren();
+      container.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0xd2e3f0, 0.0014);
+
+      // Physical Caribbean sky dome + real sky-derived IBL reflections
+      const pmrem = webglRenderer ? new THREE.PMREMGenerator(webglRenderer) : null;
+      if (pmrem) {
+        pmrem.compileEquirectangularShader();
+      }
+
+      const skyTex = createSkyDomeTexture('morning');
+      const initialEnvRT = pmrem ? pmrem.fromEquirectangular(skyTex) : null;
+      scene.environment = initialEnvRT ? initialEnvRT.texture : skyTex;
+
+      const skyGeo = new THREE.SphereGeometry(220, 48, 32);
+    // Invert X so equirectangular panorama reads naturally left-to-right from inside
+    // and places u = 0.75 (Kingston Harbour & Blue Mountains) strictly behind the house (-Z).
+    skyGeo.scale(-1, 1, 1);
     const skyMat = new THREE.MeshBasicMaterial({
       map: skyTex,
-      side: THREE.BackSide,
+      side: THREE.FrontSide,
       depthWrite: false,
       fog: false,
+      toneMapped: false,
     });
     const skyMesh = new THREE.Mesh(skyGeo, skyMat);
     scene.add(skyMesh);
@@ -289,25 +432,36 @@ export function HouseViewport3D({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.075;
+    controls.rotateSpeed = 0.88;
+    controls.zoomSpeed = 0.95;
+    controls.screenSpacePanning = true;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     controls.maxPolarAngle = Math.PI / 2 - 0.025;
     controls.minDistance = 2.8;
     controls.maxDistance = 58;
     controls.target.set(0.3, 2.75, 0);
     controls.update();
 
-    // GPU Post-Processing (EffectComposer + subtle architectural UnrealBloomPass + OutputPass)
+    // GPU Post-Processing (EffectComposer + subtle architectural bloom + micro-contrast finish + OutputPass)
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
-    if (!isSoftwareGl) {
-      composer = new EffectComposer(renderer);
+    let finishPass: ShaderPass | null = null;
+    if (webglRenderer && qualityProfile.enablePostProcessing) {
+      composer = new EffectComposer(webglRenderer);
       composer.addPass(new RenderPass(scene, camera));
       bloomPass = new UnrealBloomPass(
         new THREE.Vector2(width, height),
-        0.16, // subtle photoreal sun glint & warm dusk lantern glow
-        0.38,
-        0.93, // high threshold so sunlit walls never bloom artificially
+        0.14,
+        0.34,
+        0.92,
       );
       composer.addPass(bloomPass);
+      finishPass = new ShaderPass(ArchitecturalFinishShader);
+      finishPass.uniforms.uResolution.value.set(width, height);
+      composer.addPass(finishPass);
       composer.addPass(new OutputPass());
     }
 
@@ -317,9 +471,9 @@ export function HouseViewport3D({
 
     const sunLight = new THREE.DirectionalLight(0xffd296, 3.15);
     sunLight.position.set(-25, 11.5, 18);
-    if (!isSoftwareGl) {
+    if (qualityProfile.enableShadows && qualityProfile.shadowMapSize > 0) {
       sunLight.castShadow = true;
-      sunLight.shadow.mapSize.set(2048, 2048);
+      sunLight.shadow.mapSize.set(qualityProfile.shadowMapSize, qualityProfile.shadowMapSize);
       sunLight.shadow.camera.near = 2;
       sunLight.shadow.camera.far = 110;
       sunLight.shadow.camera.left = -30;
@@ -359,7 +513,12 @@ export function HouseViewport3D({
     scene.add(bollardGlow);
 
     // Generate high-res Sobel normal-mapped procedural PBR textures
-    const maxAniso = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = Math.min(
+      qualityProfile.maxAnisotropy,
+      typeof renderer.capabilities?.getMaxAnisotropy === 'function'
+        ? renderer.capabilities.getMaxAnisotropy()
+        : qualityProfile.maxAnisotropy,
+    );
     const plyPbr = createCedarPlywoodPbr(maxAniso);
     const framePbr = createCedarFramePbr(maxAniso);
     const zincPbr = createCorrugatedZincPbr(maxAniso);
@@ -387,106 +546,140 @@ export function HouseViewport3D({
     sCtx.fillRect(0, 0, 256, 256);
     const shadowTex = new THREE.CanvasTexture(shadowCanvas);
 
+    const cedarBaseTint = [0xd8b896, 0xe2c4a2, 0xcfae8c, 0xead0b0, 0xd4b290];
+    const cedarPlyBase = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: plyPbr.map,
+      normalMap: plyPbr.normalMap,
+      normalScale: new THREE.Vector2(1.18, 1.18),
+      roughnessMap: plyPbr.roughnessMap,
+      roughness: 0.48,
+      metalness: 0.02,
+      envMapIntensity: 0.72,
+    });
+    const cedarPlyVariants = cedarBaseTint.map(
+      (hex) =>
+        new THREE.MeshStandardMaterial({
+          color: hex,
+          map: plyPbr.map,
+          normalMap: plyPbr.normalMap,
+          normalScale: new THREE.Vector2(1.18, 1.18),
+          roughnessMap: plyPbr.roughnessMap,
+          roughness: 0.48,
+          metalness: 0.02,
+          envMapIntensity: 0.72,
+        }),
+    );
+
     const materials: HouseMaterialBank = {
-      cedarPly: new THREE.MeshStandardMaterial({
-        color: 0xd9bfa4,
+      cedarPly: cedarPlyBase,
+      cedarPlyVariants,
+      // Warm honey-amber solid entry door leaf matching the front hero photo
+      cedarDoorLeaf: new THREE.MeshStandardMaterial({
+        color: 0xdcb890,
         map: plyPbr.map,
         normalMap: plyPbr.normalMap,
-        normalScale: new THREE.Vector2(1.08, 1.08),
+        normalScale: new THREE.Vector2(0.88, 0.88),
         roughnessMap: plyPbr.roughnessMap,
-        roughness: 0.56,
+        roughness: 0.48,
         metalness: 0.02,
         envMapIntensity: 0.62,
       }),
       cedarFrame: new THREE.MeshStandardMaterial({
-        color: 0xc2a384,
+        color: 0xc99666,
         map: framePbr.map,
         normalMap: framePbr.normalMap,
-        normalScale: new THREE.Vector2(1.12, 1.12),
+        normalScale: new THREE.Vector2(1.26, 1.26),
         roughnessMap: framePbr.roughnessMap,
-        roughness: 0.58,
+        roughness: 0.54,
         metalness: 0.02,
         envMapIntensity: 0.58,
       }),
-      // Rich oiled walnut-cedar louver slats matching Overview hero photograph
+      // Rich warm golden-terracotta louver slats matching Overview hero photograph
       cedarLouver: new THREE.MeshStandardMaterial({
-        color: 0xc8a888,
+        color: 0xdca874,
         map: framePbr.map,
         normalMap: framePbr.normalMap,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        roughness: 0.54,
+        normalScale: new THREE.Vector2(1.08, 1.08),
+        roughness: 0.5,
         metalness: 0.02,
-        envMapIntensity: 0.64,
+        envMapIntensity: 0.6,
       }),
-      // Architectural metallic galvalume/zinc corrugated roof (deep ridge contrast, never flat white)
+      dadoShadow: new THREE.MeshBasicMaterial({
+        color: 0x1a0c04,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+      }),
+      // Architectural metallic galvalume/zinc corrugated roof reflecting real sky & Blue Mountains
       zincRoof: new THREE.MeshStandardMaterial({
-        color: 0xb5c0ca,
+        color: 0xaab4be,
         map: zincPbr.map,
         normalMap: zincPbr.normalMap,
-        normalScale: new THREE.Vector2(1.85, 1.85),
+        normalScale: new THREE.Vector2(2.25, 2.25),
         roughnessMap: zincPbr.roughnessMap,
-        roughness: 0.3,
-        metalness: 0.8,
-        envMapIntensity: 1.65,
-      }),
-      zincTrim: new THREE.MeshStandardMaterial({
-        color: 0x9aa6b2,
-        roughness: 0.25,
-        metalness: 0.84,
+        roughness: 0.28,
+        metalness: 0.82,
         envMapIntensity: 1.45,
       }),
+      zincTrim: new THREE.MeshStandardMaterial({
+        color: 0x909aa4,
+        roughness: 0.24,
+        metalness: 0.86,
+        envMapIntensity: 1.35,
+      }),
       concrete: new THREE.MeshStandardMaterial({
-        color: 0xf4f0e8,
+        color: 0xd8d2c8,
         map: concretePbr.map,
         normalMap: concretePbr.normalMap,
-        normalScale: new THREE.Vector2(1.05, 1.05),
+        normalScale: new THREE.Vector2(1.18, 1.18),
         roughnessMap: concretePbr.roughnessMap,
-        roughness: 0.86,
+        roughness: 0.9,
         metalness: 0.02,
-        envMapIntensity: 0.55,
-      }),
-      gravel: new THREE.MeshStandardMaterial({
-        color: 0xe6dfd3,
-        map: gravelPbr.map,
-        normalMap: gravelPbr.normalMap,
-        normalScale: new THREE.Vector2(1.5, 1.5),
-        roughness: 0.94,
-        metalness: 0.0,
         envMapIntensity: 0.38,
       }),
-      // Crisp dark architectural Fresnel glazing revealing glowing 2700K interiors inside
+      gravel: new THREE.MeshStandardMaterial({
+        color: 0xd4cbc0,
+        map: gravelPbr.map,
+        normalMap: gravelPbr.normalMap,
+        normalScale: new THREE.Vector2(1.85, 1.85),
+        roughness: 0.96,
+        metalness: 0.0,
+        envMapIntensity: 0.28,
+      }),
+      // Deep dark architectural Fresnel glazing revealing warm shaded interiors & reflecting real sky
       glass: new THREE.MeshPhysicalMaterial({
-        color: 0x1b2d38,
-        roughness: 0.04,
-        metalness: 0.14,
-        opacity: 0.32,
+        color: 0x0b161e,
+        roughness: 0.03,
+        metalness: 0.2,
+        opacity: 0.42,
         transparent: true,
         ior: 1.52,
         reflectivity: 0.98,
         clearcoat: 1.0,
         clearcoatRoughness: 0.02,
-        envMapIntensity: 2.35,
+        envMapIntensity: 2.2,
         depthWrite: false,
       }),
       anodized: new THREE.MeshStandardMaterial({
-        color: 0x1e1d1b,
-        roughness: 0.34,
-        metalness: 0.72,
-        envMapIntensity: 1.15,
+        color: 0x161513,
+        roughness: 0.36,
+        metalness: 0.68,
+        envMapIntensity: 0.95,
       }),
       stainless: new THREE.MeshStandardMaterial({
-        color: 0xd9dde0,
-        roughness: 0.22,
-        metalness: 0.9,
-        envMapIntensity: 1.45,
+        color: 0xd2d6da,
+        roughness: 0.24,
+        metalness: 0.88,
+        envMapIntensity: 1.3,
       }),
+      // Dark interior backing behind horizontal cedar louvers so bays read solid & architectural
       louverScreen: new THREE.MeshStandardMaterial({
-        color: 0x3b3128,
-        roughness: 0.86,
-        metalness: 0.12,
+        color: 0x1b120a,
+        roughness: 0.92,
+        metalness: 0.05,
         transparent: true,
-        opacity: 0.24,
-        depthWrite: false,
+        opacity: 0.82,
       }),
       interiorWarmFloor: new THREE.MeshStandardMaterial({
         color: 0xc6c0b6,
@@ -509,7 +702,7 @@ export function HouseViewport3D({
         metalness: 0.03,
       }),
       fabricSofa: new THREE.MeshStandardMaterial({
-        color: 0xede6da,
+        color: 0x9b9080,
         roughness: 0.94,
         metalness: 0.0,
       }),
@@ -537,32 +730,38 @@ export function HouseViewport3D({
         depthWrite: false,
       }),
       palmBark: new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: 0xd4c8b6,
         map: palmBarkPbr.map,
         normalMap: palmBarkPbr.normalMap,
-        normalScale: new THREE.Vector2(1.2, 1.2),
-        roughness: 0.92,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughness: 0.9,
       }),
       palmFrondDark: new THREE.MeshStandardMaterial({
-        color: 0xdce8cf,
+        color: 0xe6f0d6,
+        emissive: 0x3b5820,
+        emissiveIntensity: 0.28,
         map: palmFrondTex.map,
         alphaTest: 0.42,
-        roughness: 0.62,
-        metalness: 0.02,
+        roughness: 0.7,
+        metalness: 0.0,
         side: THREE.DoubleSide,
       }),
       palmFrondLight: new THREE.MeshStandardMaterial({
-        color: 0xf4fae8,
+        color: 0xf7fde8,
+        emissive: 0x4f7228,
+        emissiveIntensity: 0.34,
         map: palmFrondTex.map,
         alphaTest: 0.42,
-        roughness: 0.56,
-        metalness: 0.02,
+        roughness: 0.64,
+        metalness: 0.0,
         side: THREE.DoubleSide,
       }),
       tuftMat: new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: 0xeef5de,
+        emissive: 0x3c5822,
+        emissiveIntensity: 0.28,
         map: tuftTex.map,
-        alphaTest: 0.36,
+        alphaTest: 0.38,
         roughness: 0.78,
         side: THREE.DoubleSide,
       }),
@@ -575,19 +774,23 @@ export function HouseViewport3D({
         metalness: 0.0,
       }),
       canopyLeafMat: new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: 0xf0f6e2,
+        emissive: 0x36521e,
+        emissiveIntensity: 0.24,
         map: canopyLeafTex.map,
         alphaTest: 0.4,
-        roughness: 0.72,
-        metalness: 0.01,
+        roughness: 0.74,
+        metalness: 0.0,
         side: THREE.DoubleSide,
       }),
       bananaLeafMat: new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: 0xf4fae6,
+        emissive: 0x426424,
+        emissiveIntensity: 0.26,
         map: bananaLeafTex.map,
         alphaTest: 0.38,
-        roughness: 0.54,
-        metalness: 0.02,
+        roughness: 0.58,
+        metalness: 0.01,
         side: THREE.DoubleSide,
       }),
       boulderMat: new THREE.MeshStandardMaterial({
@@ -621,10 +824,11 @@ export function HouseViewport3D({
     let needsRender = true;
     let rafId = 0;
     let timerId = 0;
-    let disposed = false;
+    let isContextLost = false;
 
     const drawOnce = () => {
-      if (composer && !isSoftwareGl) {
+      if (isContextLost) return;
+      if (composer && qualityProfile.enablePostProcessing) {
         composer.render();
       } else {
         renderer.render(scene, camera);
@@ -632,6 +836,7 @@ export function HouseViewport3D({
     };
 
     const requestRender = () => {
+      if (isContextLost) return;
       needsRender = true;
       if (!rafId && !timerId && !disposed) {
         rafId = requestAnimationFrame(renderFrame);
@@ -733,6 +938,85 @@ export function HouseViewport3D({
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
+    // WebGL 2 context-loss & automatic restoration recovery
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      isContextLost = true;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      setRenderMeta((prev) => ({ ...prev, contextLost: true }));
+    };
+    const handleContextRestored = () => {
+      isContextLost = false;
+      setRenderMeta((prev) => ({ ...prev, contextLost: false }));
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
+
+    // WebGPU device-loss recovery: cleanly fall back to WebGL 2 without crashing the session
+    const webgpuLostPromise = isWebGpu ? renderer.backend?.device?.lost : undefined;
+    if (webgpuLostPromise && typeof webgpuLostPromise.then === 'function') {
+      void webgpuLostPromise.then((info) => {
+        if (disposed || info?.reason === 'destroyed') return;
+        teardownScene?.();
+        teardownScene = null;
+        if (!disposed) {
+          mountWithEngine(null, 'webgl2', 'webgpu-init-failed');
+        }
+      });
+    }
+
+    // Keyboard 3D orbit & dolly navigation (Arrow keys / WASD) when viewport or canvas is focused
+    const handleKeyOrbit = (e: KeyboardEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl &&
+        (targetEl.tagName === 'INPUT' ||
+          targetEl.tagName === 'TEXTAREA' ||
+          targetEl.tagName === 'SELECT')
+      ) {
+        return;
+      }
+      const key = e.key;
+      const isArrowOrWasd =
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight' ||
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'a' ||
+        key === 'A' ||
+        key === 'd' ||
+        key === 'D' ||
+        key === 'w' ||
+        key === 'W' ||
+        key === 's' ||
+        key === 'S';
+      if (!isArrowOrWasd) return;
+
+      e.preventDefault();
+      if (sceneRefs.current?.cameraGoal.active) {
+        sceneRefs.current.cameraGoal.active = false;
+      }
+      const offset = camera.position.clone().sub(controls.target);
+      const spherical = new THREE.Spherical().setFromVector3(offset);
+      const yawStep = 0.14;
+      const pitchStep = 0.08;
+      if (key === 'ArrowLeft' || key === 'a' || key === 'A') spherical.theta -= yawStep;
+      if (key === 'ArrowRight' || key === 'd' || key === 'D') spherical.theta += yawStep;
+      if (key === 'ArrowUp' || key === 'w' || key === 'W') {
+        spherical.phi = Math.max(0.18, spherical.phi - pitchStep);
+      }
+      if (key === 'ArrowDown' || key === 's' || key === 'S') {
+        spherical.phi = Math.min(Math.PI / 2 - 0.04, spherical.phi + pitchStep);
+      }
+      offset.setFromSpherical(spherical);
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+      requestRender();
+    };
+    container.addEventListener('keydown', handleKeyOrbit);
+
     const resizeObserver = new ResizeObserver(() => {
       if (!container || disposed) return;
       const w = container.clientWidth || 840;
@@ -746,16 +1030,24 @@ export function HouseViewport3D({
       if (bloomPass) {
         bloomPass.resolution.set(w, h);
       }
+      if (finishPass) {
+        finishPass.uniforms.uResolution.value.set(w, h);
+      }
       requestRender();
     });
     resizeObserver.observe(container);
 
     sceneRefs.current = {
       renderer,
+      activeBackend,
+      qualityProfile,
+      baseFov: 39,
       composer,
       bloomPass,
+      finishPass,
       pmrem,
       envRT: initialEnvRT,
+      photoCedar: null,
       scene,
       camera,
       controls,
@@ -786,15 +1078,89 @@ export function HouseViewport3D({
       requestRender,
       materials,
     };
+    setEngineReady((n) => n + 1);
+
+    // Progressive asset queue: upgrade cedar PBR maps & register live GLB + browser-native 4K/8K PNG exporters
+    registerActiveGlbExporter((filename) => downloadGlbFromObject(houseGroup, filename));
+    registerActiveHighResCapturer(
+      (tier: BrowserCaptureTier, filename: string, onProgress?: (pct: number, idx: number, total: number) => void) =>
+        renderTiledHighResPng({
+          renderer,
+          scene,
+          camera,
+          tier,
+          filename,
+          maxTileEdge: qualityProfile.maxCaptureTileEdge,
+          maxCanvasPixels: isTouchDevice && width < 760 ? 16_777_216 : 67_108_864,
+          onProgress,
+          onRestoreRender: () => {
+            const cw = container.clientWidth || width;
+            const ch = container.clientHeight || height;
+            if (composer) composer.setSize(cw, ch);
+            if (bloomPass) bloomPass.resolution.set(cw, ch);
+            if (finishPass) finishPass.uniforms.uResolution.value.set(cw, ch);
+            requestRender();
+          },
+        }),
+    );
+    const assetQueue = new ProgressiveAssetQueue();
+    assetQueue.enqueue({
+      id: 'cedar-photo-pbr',
+      priority: 'pbr',
+      run: async () => {
+        const photoSet = await loadPhotoBackedCedarPbr(maxAniso);
+        if (disposed || !sceneRefs.current) {
+          photoSet.dispose();
+          return;
+        }
+        sceneRefs.current.photoCedar = photoSet;
+        const plyTargets = [materials.cedarPly, ...materials.cedarPlyVariants, materials.cedarDoorLeaf];
+        const variantHexes = [0xecd0b0, 0xe2c098, 0xf2d8b8, 0xdcb488, 0xefd2b2, 0xe0bc92];
+        plyTargets.forEach((mat, i) => {
+          mat.map = photoSet.plyMap;
+          mat.normalMap = photoSet.plyNormal;
+          mat.roughnessMap = photoSet.plyRoughness;
+          if (i < variantHexes.length) {
+            mat.color.setHex(i === plyTargets.length - 1 ? 0xf2d8b6 : variantHexes[i]);
+          }
+          mat.needsUpdate = true;
+        });
+        materials.cedarDoorLeaf.color.setHex(0xf4dab8);
+        materials.cedarDoorLeaf.needsUpdate = true;
+
+        materials.cedarFrame.map = photoSet.frameMap;
+        materials.cedarFrame.normalMap = photoSet.frameNormal;
+        materials.cedarFrame.color.setHex(0xe2b88a);
+        materials.cedarFrame.needsUpdate = true;
+
+        materials.cedarLouver.map = photoSet.frameMap;
+        materials.cedarLouver.normalMap = photoSet.frameNormal;
+        materials.cedarLouver.color.setHex(0xeec492);
+        materials.cedarLouver.needsUpdate = true;
+        requestRender();
+      },
+    });
+    void assetQueue.runAll(
+      (pct) => {
+        if (!disposed) {
+          setRenderMeta((prev) => ({ ...prev, loadPct: Math.max(prev.loadPct, 25 + Math.round(pct * 0.75)) }));
+        }
+      },
+      () => disposed,
+    );
 
     requestRender();
 
-    return () => {
-      disposed = true;
+    teardownScene = () => {
+      registerActiveGlbExporter(null);
+      registerActiveHighResCapturer(null);
       assemblyCancelRef.current?.();
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
       resizeObserver.disconnect();
+      container.removeEventListener('keydown', handleKeyOrbit);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       controls.dispose();
@@ -802,7 +1168,8 @@ export function HouseViewport3D({
       sceneRefs.current?.disposableMaterials.forEach((m) => m.dispose());
       sceneRefs.current?.disposeGarageMaterials?.();
       sceneRefs.current?.envRT?.dispose();
-      pmrem.dispose();
+      sceneRefs.current?.photoCedar?.dispose();
+      pmrem?.dispose();
       skyGeo.dispose();
       skyMat.dispose();
       sceneRefs.current?.skyTex.dispose();
@@ -820,115 +1187,81 @@ export function HouseViewport3D({
       seaWaveNormal.dispose();
       rectShadowAsset.dispose();
       shadowTex.dispose();
-      Object.values(materials).forEach((m) => m.dispose());
+      Object.values(materials).forEach((m) => {
+        if (Array.isArray(m)) {
+          m.forEach((entry) => entry.dispose());
+        } else {
+          m.dispose();
+        }
+      });
       renderer.dispose();
       sceneRefs.current = null;
     };
+    }; // end mountWithEngine
+
+    void attemptCreateWebGpuRenderer({
+      width: container.clientWidth || 840,
+      height: container.clientHeight || 540,
+      pixelRatio: Math.min(window.devicePixelRatio, 2),
+    })
+      .then((res) => {
+        if (disposed) {
+          (res.renderer as { dispose?: () => void } | null)?.dispose?.();
+          return;
+        }
+        if (res.renderer) {
+          mountWithEngine(res.renderer, 'webgpu', res.reason);
+        } else {
+          mountWithEngine(null, 'webgl2', res.reason);
+        }
+      })
+      .catch(() => {
+        if (!disposed) {
+          mountWithEngine(null, 'webgl2', 'webgpu-init-failed');
+        }
+      });
+
+    return () => {
+      disposed = true;
+      teardownScene?.();
+    };
   }, []);
 
-  // Update Physical Atmospheric Sky Dome, Sky-Derived PMREM IBL, Fog, Sun & Interior Glow
+  // Update Physical Sky + Real Photographic 360° Jamaican Panorama, PMREM IBL, Fog, Sun & Interior Glow
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs) return;
+    let cancelled = false;
 
-    const presets: Record<
-      SunPresetId,
-      {
-        fog: number;
-        fogDensity: number;
-        sunPos: [number, number, number];
-        sunColor: number;
-        sunInt: number;
-        hemiSky: number;
-        hemiGround: number;
-        hemiInt: number;
-        rimColor: number;
-        rimInt: number;
-        interiorInt: number;
-        pendantEmissive: number;
-        bloomStrength: number;
-        exposure: number;
-      }
-    > = {
-      morning: {
-        fog: 0xd0e2f0,
-        fogDensity: 0.0014,
-        sunPos: [20, 20, 18],
-        sunColor: 0xfff8ee,
-        sunInt: 2.75,
-        hemiSky: 0xdceeff,
-        hemiGround: 0x628546,
-        hemiInt: 0.92,
-        rimColor: 0xbad6f2,
-        rimInt: 0.42,
-        interiorInt: 0.55,
-        pendantEmissive: 0.6,
-        bloomStrength: 0.12,
-        exposure: 1.05,
-      },
-      midday: {
-        fog: 0xb4d4ec,
-        fogDensity: 0.0012,
-        sunPos: [14, 34, 15],
-        sunColor: 0xfffaf0,
-        sunInt: 3.35,
-        hemiSky: 0xcce8ff,
-        hemiGround: 0x526a48,
-        hemiInt: 0.78,
-        rimColor: 0x9ec8f2,
-        rimInt: 0.36,
-        interiorInt: 0.22,
-        pendantEmissive: 0.28,
-        bloomStrength: 0.12,
-        exposure: 1.04,
-      },
-      golden: {
-        fog: 0xddbda0,
-        fogDensity: 0.0029,
-        sunPos: [-26, 10.5, 17],
-        sunColor: 0xffc37b,
-        sunInt: 3.45,
-        hemiSky: 0x9bb8df,
-        hemiGround: 0x4c4c38,
-        hemiInt: 0.62,
-        rimColor: 0x7ba4d8,
-        rimInt: 0.42,
-        interiorInt: 2.25,
-        pendantEmissive: 2.05,
-        bloomStrength: 0.22,
-        exposure: 1.08,
-      },
-      dusk: {
-        fog: 0x1c2c4a,
-        fogDensity: 0.0038,
-        sunPos: [-24, 5.5, 12],
-        sunColor: 0xf7965c,
-        sunInt: 0.75,
-        hemiSky: 0x2c4a80,
-        hemiGround: 0x18222a,
-        hemiInt: 0.38,
-        rimColor: 0x4e75b5,
-        rimInt: 0.38,
-        interiorInt: 9.2,
-        pendantEmissive: 5.2,
-        bloomStrength: 0.42,
-        exposure: 1.1,
-      },
+    const p = SUN_LIGHTING_RIG[sunPreset];
+    const applySkyTexture = (tex: THREE.CanvasTexture) => {
+      const skyMat = refs.skyMesh.material as THREE.MeshBasicMaterial;
+      refs.skyTex.dispose();
+      refs.skyTex = tex;
+      skyMat.map = tex;
+      skyMat.needsUpdate = true;
+      const nextEnv = refs.pmrem ? refs.pmrem.fromEquirectangular(tex) : null;
+      refs.envRT?.dispose();
+      refs.envRT = nextEnv;
+      refs.scene.environment = nextEnv ? nextEnv.texture : tex;
+      refs.requestRender();
     };
 
-    const p = presets[sunPreset];
-    const nextSky = createSkyDomeTexture(sunPreset);
-    const skyMat = refs.skyMesh.material as THREE.MeshBasicMaterial;
-    refs.skyTex.dispose();
-    refs.skyTex = nextSky;
-    skyMat.map = nextSky;
-    skyMat.needsUpdate = true;
+    // Instant procedural frame while the high-res real Jamaican horizon photographs decode
+    applySkyTexture(createSkyDomeTexture(sunPreset));
 
-    // Rebuild live PMREM environment map directly from the Caribbean sky dome
-    const nextEnv = refs.pmrem.fromEquirectangular(nextSky);
-    refs.envRT?.dispose();
-    refs.envRT = nextEnv;
-    refs.scene.environment = nextEnv.texture;
+    // Seamlessly upgrade sky + PMREM reflections to real Kingston Harbour & Blue Mountain photography
+    buildPhotographicPanoramaTexture(sunPreset)
+      .then((photoTex) => {
+        if (cancelled) {
+          photoTex.dispose();
+          return;
+        }
+        applySkyTexture(photoTex);
+      })
+      .catch(() => {
+        // Keep procedural Caribbean sky cleanly on error
+      });
 
     refs.scene.fog = new THREE.FogExp2(p.fog, p.fogDensity);
     refs.sunLight.position.set(...p.sunPos);
@@ -940,51 +1273,103 @@ export function HouseViewport3D({
     refs.rimLight.color.setHex(p.rimColor);
     refs.rimLight.intensity = p.rimInt;
     refs.interiorGlow.intensity = p.interiorInt;
-    refs.interiorGlow2.intensity = p.interiorInt * 0.92;
-    refs.interiorGlow3.intensity = p.interiorInt * 0.88;
-    refs.interiorSpill.intensity = sunPreset === 'dusk' ? 3.8 : sunPreset === 'golden' ? 1.15 : 0.12;
-    refs.bollardGlow.intensity = sunPreset === 'dusk' ? 4.4 : sunPreset === 'golden' ? 1.35 : 0.0;
+    refs.interiorGlow2.intensity = p.interiorInt * 0.96;
+    refs.interiorGlow3.intensity = p.interiorInt * 0.96;
+    refs.interiorSpill.intensity = sunPreset === 'dusk' ? 0.85 : sunPreset === 'golden' ? 0.45 : 0.08;
+    refs.bollardGlow.intensity = sunPreset === 'dusk' ? 4.4 : sunPreset === 'golden' ? 1.4 : 0.0;
     refs.materials.pendantLamp.emissiveIntensity = p.pendantEmissive;
+    const isDusk = sunPreset === 'dusk';
+    const isGolden = sunPreset === 'golden';
+    const foliageFill = isDusk ? 0.04 : isGolden ? 0.1 : 0.12;
+    refs.materials.palmFrondDark.emissiveIntensity = foliageFill;
+    refs.materials.palmFrondLight.emissiveIntensity = foliageFill * 1.15;
+    refs.materials.tuftMat.emissiveIntensity = foliageFill;
+    refs.materials.canopyLeafMat.emissiveIntensity = foliageFill * 0.85;
+    refs.materials.bananaLeafMat.emissiveIntensity = foliageFill * 0.9;
+    refs.materials.interiorWarmFloor.emissive.setHex(0xffa94d);
+    refs.materials.interiorWarmFloor.emissiveIntensity = isDusk ? 0.42 : isGolden ? 0.08 : 0.0;
+    refs.materials.fabricSofa.emissive.setHex(0xffb562);
+    refs.materials.fabricSofa.emissiveIntensity = isDusk ? 0.28 : isGolden ? 0.06 : 0.0;
+    refs.materials.wovenRug.emissive.setHex(0xffb058);
+    refs.materials.wovenRug.emissiveIntensity = isDusk ? 0.24 : isGolden ? 0.04 : 0.0;
+    refs.materials.cedarPly.emissive.setHex(0xff9b38);
+    refs.materials.cedarPly.emissiveIntensity = isDusk ? 0.035 : 0.0;
+    refs.materials.cedarDoorLeaf.color.setHex(isDusk ? 0xc09e7c : 0xdcb890);
+    refs.materials.zincRoof.metalness = isDusk ? 0.24 : 0.82;
+    refs.materials.zincRoof.envMapIntensity = isDusk ? 0.16 : isGolden ? 1.3 : 1.45;
+    refs.materials.zincRoof.roughness = isDusk ? 0.68 : 0.28;
+    refs.materials.zincRoof.color.setHex(isDusk ? 0x807c77 : 0xaab4be);
+    refs.materials.zincTrim.metalness = isDusk ? 0.28 : 0.86;
+    refs.materials.zincTrim.envMapIntensity = isDusk ? 0.2 : 1.35;
+    refs.materials.zincTrim.color.setHex(isDusk ? 0x76726e : 0x909aa4);
     refs.setGarageLightingMode?.(sunPreset);
     if (refs.bloomPass) {
       refs.bloomPass.strength = p.bloomStrength;
     }
     refs.renderer.toneMappingExposure = p.exposure;
     refs.requestRender();
-  }, [sunPreset]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sunPreset, engineReady]);
+
+  // Full 360° orbit rotation, zoom, and pan enabled across all configurations including Mini 4×3.
+  useEffect(() => {
+    const refs = sceneRefs.current;
+    if (!refs) return;
+    refs.controls.enableRotate = true;
+    refs.controls.enableZoom = true;
+    refs.controls.enablePan = true;
+    refs.requestRender();
+  }, [config.presetId, engineReady]);
 
   // Architectural Camera Presets (wide pulled-back framing of single-story house + 15-ft detached garage + lush lawn)
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs) return;
-    const baysX = Math.max(1, config.walls.front.length);
-    const baysZ = config.walls.right.length;
+    const isOnePiece = config.presetId === 'one-piece';
+    const baysX = isOnePiece ? 1 : Math.max(1, config.walls.front.length);
+    const baysZ = isOnePiece ? 0 : config.walls.right.length;
+    const lowerH = (config.specSystem === 'locked-timber' ? 90 : 98) * INCH_TO_M;
     const widthM = baysX * BAY_W;
-    const depthM = Math.max(1, baysZ || 1) * BAY_W;
-    const hasDetachedGarage = baysZ > 0 && baysX >= 4;
-    const compoundSpan = hasDetachedGarage
-      ? widthM + DETACHED_GARAGE_GAP_M + DETACHED_GARAGE_WIDTH_M
-      : Math.max(widthM, depthM);
-    const centerShiftX = hasDetachedGarage ? -(DETACHED_GARAGE_GAP_M + DETACHED_GARAGE_WIDTH_M) * 0.44 : 0;
-    const baseY = config.floorType === 'ply-cassettes' ? 0.48 : 0.26;
-    const targetMidY = foundationOnly ? 0.65 : 1.55;
+    const depthM = isOnePiece ? CASSETTE_D : Math.max(1, baysZ || 1) * BAY_W;
+    const hasDetachedGarage = !isOnePiece && baysZ > 0 && baysX >= 4;
+    const gFitLayout = hasDetachedGarage ? getDetachedGarageLayout(widthM, depthM) : null;
+    const minBoundX = gFitLayout ? gFitLayout.centerX - gFitLayout.padW / 2 - 1.15 : -widthM / 2 - 0.8;
+    const maxBoundX = widthM / 2 + 0.95;
+    const compoundSpan = maxBoundX - minBoundX;
+    const centerShiftX = (minBoundX + maxBoundX) / 2;
+    const aspect = Math.max(1.0, refs.camera.aspect || 1.46);
+    const computeHorizontalFitDist = (fovDeg: number, marginScale: number) => {
+      const hTan = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * aspect;
+      return Math.max(10.5, (compoundSpan * 0.5 * marginScale) / hTan);
+    };
+    const baseY = isOnePiece ? 0 : config.floorType === 'ply-cassettes' ? 0.48 : 0.26;
+    const targetMidY = isOnePiece ? lowerH * 0.5 : foundationOnly ? 0.65 : 1.55;
 
     let targetFov = 38;
     const goalPos = new THREE.Vector3();
     const goalTarget = new THREE.Vector3();
 
-    if (cameraView === 'hero') {
-      // Straight-on slightly elevated 24mm framing matching the Overview hero plate (garage left, lawn gap, house right, harbour + Blue Mountains behind)
-      targetFov = 39;
-      goalPos.set(centerShiftX - 0.6, 4.45, compoundSpan * 1.32);
-      goalTarget.set(centerShiftX + 0.15, targetMidY + 0.15, -0.8);
+    if (isOnePiece) {
+      targetFov = 36;
+      goalPos.set(1.15, lowerH * 0.58, 4.35);
+      goalTarget.set(0, lowerH * 0.48, 0);
+    } else if (cameraView === 'hero') {
+      // Eye-level straight-on Photo Match keeping BOTH full garage left roof eave & house right eave cleanly inside frame
+      targetFov = 36;
+      const fitZ = computeHorizontalFitDist(targetFov, 1.07);
+      goalPos.set(centerShiftX, 2.45, Math.max(depthM * 0.5 + 7.5, fitZ + depthM * 0.14));
+      goalTarget.set(centerShiftX, targetMidY + 0.16, 0.0);
     } else if (cameraView === 'perspective') {
-      targetFov = 38;
-      goalPos.set(centerShiftX + compoundSpan * 0.54, foundationOnly ? 7.2 : 4.75, compoundSpan * 1.06);
-      goalTarget.set(centerShiftX, targetMidY - 0.08, 0.2);
+      targetFov = 37;
+      const fitZ = computeHorizontalFitDist(targetFov, 1.08);
+      goalPos.set(centerShiftX + compoundSpan * 0.38, foundationOnly ? 6.8 : 3.45, fitZ * 0.94);
+      goalTarget.set(centerShiftX, targetMidY - 0.02, 0.15);
     } else if (cameraView === 'iso') {
       targetFov = 35;
-      goalPos.set(centerShiftX + compoundSpan * 0.9, compoundSpan * 0.72, compoundSpan * 0.96);
+      goalPos.set(centerShiftX + compoundSpan * 0.85, compoundSpan * 0.68, compoundSpan * 0.92);
       goalTarget.set(centerShiftX, targetMidY * 0.85, 0);
     } else if (cameraView === 'top') {
       targetFov = 37;
@@ -1000,13 +1385,15 @@ export function HouseViewport3D({
       goalPos.set(0, targetMidY + 0.85, depthM * 0.5 + dist);
       goalTarget.set(0, targetMidY + 0.08, 0);
     } else if (cameraView === 'rear-elev') {
-      targetFov = 46;
-      goalPos.set(centerShiftX + 0.4, 3.85, -compoundSpan * 0.92);
-      goalTarget.set(centerShiftX, targetMidY + 0.12, 0.2);
+      targetFov = 42;
+      const fitZ = computeHorizontalFitDist(targetFov, 1.16);
+      goalPos.set(centerShiftX, 4.1, -Math.max(depthM * 0.5 + 8.5, fitZ + depthM * 0.28));
+      goalTarget.set(centerShiftX, targetMidY + 0.1, 0.0);
     } else if (cameraView === 'aerial-nw') {
       targetFov = 44;
-      goalPos.set(centerShiftX - compoundSpan * 0.48, 8.2, -compoundSpan * 0.88);
-      goalTarget.set(centerShiftX + 0.2, targetMidY - 0.1, 0.2);
+      const fitZ = computeHorizontalFitDist(targetFov, 1.14);
+      goalPos.set(centerShiftX - compoundSpan * 0.36, 8.2, -fitZ * 0.92);
+      goalTarget.set(centerShiftX + 0.1, targetMidY - 0.1, 0.1);
     } else if (cameraView === 'right-elev') {
       targetFov = 42;
       const dist = Math.max(7.4, depthM * 1.08);
@@ -1019,8 +1406,16 @@ export function HouseViewport3D({
       goalTarget.set(0, targetMidY + 0.1, 0);
     }
 
+    refs.baseFov = targetFov;
+    const effectiveFov = THREE.MathUtils.clamp(
+      targetFov / Math.max(1, zoomFactorRef.current || 1),
+      14,
+      65,
+    );
+    setRenderMeta((prev) => ({ ...prev, liveFov: Math.round(effectiveFov) }));
+
     if (refs.isSoftwareGl) {
-      refs.camera.fov = targetFov;
+      refs.camera.fov = effectiveFov;
       refs.camera.updateProjectionMatrix();
       refs.camera.position.copy(goalPos);
       refs.controls.target.copy(goalTarget);
@@ -1029,11 +1424,27 @@ export function HouseViewport3D({
     } else {
       refs.cameraGoal.pos.copy(goalPos);
       refs.cameraGoal.target.copy(goalTarget);
-      refs.cameraGoal.fov = targetFov;
+      refs.cameraGoal.fov = effectiveFov;
       refs.cameraGoal.active = true;
     }
     refs.requestRender();
-  }, [cameraView, config.walls.front.length, config.walls.right.length, config.floorType, foundationOnly]);
+  }, [cameraView, config.presetId, config.specSystem, config.walls.front.length, config.walls.right.length, config.floorType, foundationOnly, engineReady, resetSignal]);
+
+  // Live optical zoom synchronization (links Reality 360° focal-length / +/- / detail zoom buttons to the live 3D PerspectiveCamera)
+  useEffect(() => {
+    const refs = sceneRefs.current;
+    if (!refs) return;
+    const clampedZoom = THREE.MathUtils.clamp(zoomFactor || 1, 1, 2.4);
+    const effectiveFov = THREE.MathUtils.clamp(refs.baseFov / clampedZoom, 14, 65);
+    setRenderMeta((prev) => ({ ...prev, liveFov: Math.round(effectiveFov) }));
+    if (refs.cameraGoal.active) {
+      refs.cameraGoal.fov = effectiveFov;
+    } else {
+      refs.camera.fov = effectiveFov;
+      refs.camera.updateProjectionMatrix();
+    }
+    refs.requestRender();
+  }, [zoomFactor, engineReady]);
 
   // Rebuild Photorealistic Jamaican Blue Mountain Panorama & Precision Modular Timber House
   useEffect(() => {
@@ -1065,55 +1476,46 @@ export function HouseViewport3D({
     refs.clickableMeshes = [];
     refs.animatedLayers = [];
 
-    const baysX = Math.max(1, config.walls.front.length);
-    const baysZ = config.walls.right.length;
+    const isOnePiece = config.presetId === 'one-piece';
+    const baysX = isOnePiece ? 1 : Math.max(1, config.walls.front.length);
+    const baysZ = isOnePiece ? 0 : config.walls.right.length;
     const isSingleLine = baysZ === 0;
     const widthM = baysX * BAY_W;
-    const depthM = isSingleLine ? BAY_W * 0.7 : baysZ * BAY_W;
+    // One Piece is strictly a standalone 3.5"-thick panel with zero building depth.
+    const depthM = isOnePiece ? CASSETTE_D : isSingleLine ? BAY_W * 0.7 : baysZ * BAY_W;
     const lowerH = (config.specSystem === 'locked-timber' ? 90 : 98) * INCH_TO_M;
     // Keep the 15-ft detached 2-car garage & vehicles visible in BOTH Live 3D and Site & Foundation!
-    const includeDetachedGarage = !isSingleLine && baysX >= 4;
+    const includeDetachedGarage = !isOnePiece && !isSingleLine && baysX >= 4;
 
-    const cast = !isSoftwareGl;
-    const recv = !isSoftwareGl;
+    const cast = refs.qualityProfile.enableShadows;
+    const recv = refs.qualityProfile.enableShadows;
 
-    // ==================== 1. JAMAICAN BLUE MOUNTAIN & KINGSTON HARBOUR LANDSCAPE ====================
+    // ==================== 1. JAMAICAN HILLSIDE LAWN & PHOTOGRAPHIC 360° HORIZON ====================
     if (layers.terrain) {
-      // Sculpted sunlit Jamaican ridge terrain with vibrant tropical lawn & limestone edge
-      const terrainGeo = new THREE.PlaneGeometry(
-        190,
-        190,
-        isSoftwareGl ? 52 : 84,
-        isSoftwareGl ? 52 : 84,
-      );
+      // Sculpted sunlit Jamaican ridge lawn with world-space multi-octave shader (zero repeating tile grids)
+      // Drops cleanly along the rear edge so the photographic Kingston Harbour & Blue Mountain panorama stays wide open.
+      const tSegs = refs.qualityProfile.terrainSegments;
+      const terrainGeo = new THREE.PlaneGeometry(172, 172, tSegs, tSegs);
       terrainGeo.rotateX(-Math.PI / 2);
       const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
       const colors = new Float32Array(posAttr.count * 3);
-      const cDeepFern = new THREE.Color('#5A8C33');
-      const cSunMeadow = new THREE.Color('#8EBE4A');
-      const cRidgeCanopy = new THREE.Color('#47783C');
-      const cRedEarth = new THREE.Color('#AFA189');
+      const cDeepFern = new THREE.Color('#2B4416');
+      const cSunMeadow = new THREE.Color('#4B6B26');
+      const cRidgeCanopy = new THREE.Color('#1D3313');
       const tmpC = new THREE.Color();
 
       for (let i = 0; i < posAttr.count; i++) {
         const x = posAttr.getX(i);
         const z = posAttr.getZ(i);
         const y = sampleHillsideY(x, z, hillsidePitchDeg, widthM / 2, depthM / 2);
-        posAttr.setY(i, y - 0.14);
+        // Gently feather far rear/horizon lip downward so the real photographic harbour & mountains rise unobstructed
+        const edgeDist = Math.hypot(x, z);
+        const dropEdge = edgeDist > 42 ? Math.pow((edgeDist - 42) / 48, 2) * 5.2 : 0;
+        posAttr.setY(i, y - 0.14 - dropEdge);
 
-        const patch = Math.sin(x * 0.13 + z * 0.09) * 0.5 + 0.5;
-        const slopeBright = THREE.MathUtils.clamp((y + 6) / 14, 0, 1);
+        const patch = Math.sin(x * 0.11 + z * 0.08) * 0.5 + 0.5;
         tmpC.copy(cDeepFern).lerp(cSunMeadow, patch);
-        if (y > 2.4) tmpC.lerp(cRidgeCanopy, Math.min(0.55, (y - 2.4) / 10));
-
-        const distPad = Math.hypot(
-          Math.max(0, Math.abs(x) - (widthM / 2 + 2.5)),
-          Math.max(0, Math.abs(z) - (depthM / 2 + 2.5)),
-        );
-        if (distPad < 2.0) {
-          tmpC.lerp(cRedEarth, (1 - distPad / 2.0) * 0.42);
-        }
-        tmpC.multiplyScalar(0.95 + slopeBright * 0.18);
+        if (edgeDist > 28) tmpC.lerp(cRidgeCanopy, Math.min(0.65, (edgeDist - 28) / 36));
         colors[i * 3] = tmpC.r;
         colors[i * 3 + 1] = tmpC.g;
         colors[i * 3 + 2] = tmpC.b;
@@ -1121,172 +1523,78 @@ export function HouseViewport3D({
       terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       terrainGeo.computeVertexNormals();
 
+      const gLayoutForLawn = getDetachedGarageLayout(widthM, depthM);
       const terrainMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
-        map: materials.canopyMat.map,
         normalMap: materials.canopyMat.normalMap,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughness: 0.92,
+        normalScale: new THREE.Vector2(0.72, 0.72),
+        roughness: 0.94,
         metalness: 0.0,
+        envMapIntensity: 0.35,
       });
+      if (refs.activeBackend === 'webgl2') {
+        applyWorldSpaceLawnShader(
+          terrainMat,
+          widthM / 2 + 0.45,
+          depthM / 2 + 0.45,
+          includeDetachedGarage ? gLayoutForLawn.centerX : -999,
+          includeDetachedGarage ? gLayoutForLawn.centerZ + gLayoutForLawn.padCenterZ : -999,
+          gLayoutForLawn.padW / 2,
+          gLayoutForLawn.padD / 2,
+        );
+      }
       refs.disposableMaterials.push(terrainMat);
       const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
       terrainMesh.receiveShadow = recv;
       terrainGroup.add(terrainMesh);
 
-      // Smooth rolling Blue Mountain Ranges with soft Caribbean atmospheric perspective
-      const buildBlueMountainRange = (
-        zOffset: number,
-        width: number,
-        maxH: number,
-        seed: number,
-        baseHex: number,
-        peakHex: number,
-      ) => {
-        const segX = isSoftwareGl ? 64 : 88;
-        const rGeo = new THREE.PlaneGeometry(width, 52, segX, 16);
-        rGeo.rotateX(-Math.PI / 2);
-        const rPos = rGeo.attributes.position as THREE.BufferAttribute;
-        const rCol = new Float32Array(rPos.count * 3);
-        const cBase = new THREE.Color(baseHex);
-        const cPeak = new THREE.Color(peakHex);
-        const cTmp = new THREE.Color();
+      const padW = widthM + 0.85;
+      const padD = depthM + 0.85;
+      // Tight hidden-rear gravel drip border closely hugging the concrete plinth so manicured green
+      // tropical lawn meets the crisp concrete foundation edge directly across the front (hero photo 1:1).
+      if (!isOnePiece) {
+        const gravelSkirt = new THREE.Mesh(
+          new THREE.BoxGeometry(padW, 0.14, padD),
+          materials.gravel,
+        );
+        gravelSkirt.position.set(0, -0.09, -0.08);
+        gravelSkirt.receiveShadow = recv;
+        terrainGroup.add(gravelSkirt);
 
-        for (let i = 0; i < rPos.count; i++) {
-          const rx = rPos.getX(i);
-          const rz = rPos.getZ(i);
-          const profile = Math.max(0, Math.cos((rz / 26) * (Math.PI / 2)));
-          const wave =
-            0.52 +
-            0.22 * Math.sin(rx * 0.026 + seed) +
-            0.15 * Math.cos(rx * 0.055 - seed * 1.4) +
-            0.08 * Math.sin(rx * 0.11 + seed * 2.1);
-          const edgeFade = Math.max(0, 1 - Math.pow(Math.abs(rx) / (width * 0.51), 2.4));
-          const ry = Math.max(-4, Math.pow(profile, 1.55) * wave * maxH * edgeFade - 3.6);
-          rPos.setY(i, ry);
-
-          const hFrac = THREE.MathUtils.clamp((ry + 3) / Math.max(8, maxH), 0, 1);
-          cTmp.copy(cBase).lerp(cPeak, hFrac);
-          rCol[i * 3] = cTmp.r;
-          rCol[i * 3 + 1] = cTmp.g;
-          rCol[i * 3 + 2] = cTmp.b;
-        }
-        rGeo.setAttribute('color', new THREE.BufferAttribute(rCol, 3));
-        rGeo.computeVertexNormals();
-        const rMat = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.98,
-          metalness: 0.0,
-        });
-        refs.disposableMaterials.push(rMat);
-        const rMesh = new THREE.Mesh(rGeo, rMat);
-        rMesh.position.set(0, 0, zOffset);
-        return rMesh;
-      };
-
-      // Rolling Blue Mountain & St. Andrew Coastal Ranges rising across Kingston Harbour (-Z)
-      terrainGroup.add(buildBlueMountainRange(-138, 350, 34, 2.2, 0x7694a8, 0x9ab4c6));
-      terrainGroup.add(buildBlueMountainRange(-178, 410, 48, 4.9, 0x8ea9bc, 0xb8cddc));
-
-      // Shimmering Turquoise-Blue Kingston Harbour & Caribbean Sea directly behind the Jack's Hill ridge (-Z)
-      const seaGeo = new THREE.PlaneGeometry(420, 140);
-      seaGeo.rotateX(-Math.PI / 2);
-      const seaMesh = new THREE.Mesh(seaGeo, materials.seaMat);
-      seaMesh.position.set(0, -7.2, -92);
-      terrainGroup.add(seaMesh);
-
-      // Sunlit Kingston City Waterfront Skyline Cluster below the Jack's Hill ridge overlooking the Harbour
-      const cityBlockGeo = new THREE.BoxGeometry(1, 1, 1);
-      const cityMat = new THREE.MeshStandardMaterial({
-        color: 0xe6e2d8,
-        roughness: 0.85,
-        metalness: 0.05,
-      });
-      refs.disposableMaterials.push(cityMat);
-      const cityCount = 54;
-      const cityInst = new THREE.InstancedMesh(cityBlockGeo, cityMat, cityCount);
-      const cityDummy = new THREE.Object3D();
-      const cityTint = new THREE.Color();
-      const cityPalettes = [0xe8e4db, 0xd8d3c7, 0xcfd6dc, 0xdfd4c2, 0xc9d0d6];
-      for (let i = 0; i < cityCount; i++) {
-        const cx = -76 + (i / (cityCount - 1)) * 152 + Math.sin(i * 4.3) * 2.4;
-        const cz = -52 - (i % 4) * 5.2 + Math.cos(i * 2.7) * 2.2;
-        const bw = 2.4 + (i % 5) * 0.85;
-        const bh = 1.4 + ((i * 7) % 6) * 0.72;
-        const bd = 2.0 + (i % 3) * 0.9;
-        cityDummy.position.set(cx, -6.9 + bh / 2, cz);
-        cityDummy.rotation.set(0, (i % 3 - 1) * 0.08, 0);
-        cityDummy.scale.set(bw, bh, bd);
-        cityDummy.updateMatrix();
-        cityInst.setMatrixAt(i, cityDummy.matrix);
-        cityTint.setHex(cityPalettes[i % cityPalettes.length]);
-        cityInst.setColorAt(i, cityTint);
+        // Soft contact shadow grounding beneath house curb (adds photoreal depth on GPU & software WebGL)
+        const houseGroundShadow = new THREE.Mesh(
+          new THREE.PlaneGeometry(widthM + 1.5, depthM + 1.5),
+          materials.rectContactShadow,
+        );
+        houseGroundShadow.rotation.x = -Math.PI / 2;
+        houseGroundShadow.position.set(0, 0.022, 0);
+        terrainGroup.add(houseGroundShadow);
       }
-      cityInst.instanceMatrix.needsUpdate = true;
-      if (cityInst.instanceColor) cityInst.instanceColor.needsUpdate = true;
-      cityInst.computeBoundingSphere();
-      terrainGroup.add(cityInst);
 
-      // Sunlit Palisadoes coastal peninsula & distant Kingston shoreline ribbon across the harbour
-      const coastMat = new THREE.MeshStandardMaterial({
-        color: 0xb0baa9,
-        roughness: 0.92,
-        metalness: 0.02,
-      });
-      refs.disposableMaterials.push(coastMat);
-      const coastSpit = new THREE.Mesh(new THREE.BoxGeometry(210, 0.42, 4.2), coastMat);
-      coastSpit.position.set(18, -7.02, -114);
-      coastSpit.rotation.y = 0.05;
-      terrainGroup.add(coastSpit);
-
-      // Tidy perimeter limestone gravel drain skirt closely hugging the single-story house curb
-      // so the lush green tropical lawn remains wide and open across the 15-ft gap to the detached garage
-      const padW = widthM + 2.0;
-      const padD = depthM + 2.0;
-      const gravelSkirt = new THREE.Mesh(
-        new THREE.BoxGeometry(padW, 0.14, padD),
-        materials.gravel,
-      );
-      gravelSkirt.position.set(0, -0.06, 0);
-      gravelSkirt.receiveShadow = recv;
-      terrainGroup.add(gravelSkirt);
-
-      // Soft contact shadow grounding beneath house curb (adds photoreal depth on GPU & software WebGL)
-      const houseGroundShadow = new THREE.Mesh(
-        new THREE.PlaneGeometry(widthM + 2.6, depthM + 2.6),
-        materials.rectContactShadow,
-      );
-      houseGroundShadow.rotation.x = -Math.PI / 2;
-      houseGroundShadow.position.set(0, 0.022, 0);
-      terrainGroup.add(houseGroundShadow);
-
-      // 24 Arching Jamaican Royal & Coconut Palms framing the lush green yard (clear of house + 15-ft detached garage)
+      // Arching Jamaican Royal & Coconut Palms framing the yard (matching hero plate; clean garage/walk sightline in Rear)
       const leftClearX = -widthM / 2 - DETACHED_GARAGE_GAP_M - DETACHED_GARAGE_WIDTH_M - 2.6;
       const palmSpots: [number, number, number, number][] = [
-        [leftClearX - 1.2, -depthM / 2 - 3.6, 1.08, 0.4],
-        [leftClearX - 3.6, -depthM / 2 + 1.2, 0.96, 1.8],
-        [leftClearX - 2.4, depthM / 2 + 2.6, 0.88, 5.1],
-        [widthM / 2 + 5.0, -depthM / 2 - 3.2, 1.14, 2.7],
-        [widthM / 2 + 8.0, -depthM / 2 + 2.4, 0.98, 4.1],
-        [widthM / 2 + 6.4, depthM / 2 + 1.6, 0.88, 1.1],
-        [leftClearX - 4.2, -depthM / 2 - 8.2, 1.24, 0.9],
-        [widthM / 2 + 9.2, -depthM / 2 - 8.2, 1.15, 3.3],
-        [-3.6, -depthM / 2 - 26.8, 1.12, 5.2],
-        [4.8, -depthM / 2 - 25.4, 1.2, 2.1],
-        [0.4, -depthM / 2 - 27.6, 1.32, 0.3],
-        [leftClearX - 6.8, -depthM / 2 - 4.6, 1.3, 1.2],
-        [widthM / 2 + 12.6, -depthM / 2 - 4.8, 1.26, 3.9],
-        [leftClearX - 5.2, depthM / 2 + 5.2, 1.05, 2.6],
-        [widthM / 2 + 11.8, depthM / 2 + 4.2, 1.08, 4.8],
-        [-14.5, -depthM / 2 - 22.5, 1.36, 1.7],
-        [15.2, -depthM / 2 - 14.2, 1.34, 3.5],
-        [-8.4, -depthM / 2 - 24.8, 1.28, 5.7],
-        [9.6, -depthM / 2 - 16.4, 1.31, 0.8],
-        [leftClearX - 9.5, -depthM / 2 - 8.0, 1.4, 2.2],
-        [19.2, -depthM / 2 - 7.4, 1.38, 4.4],
-        [leftClearX - 6.2, 4.2, 1.18, 0.6],
-        [17.0, 3.6, 1.16, 3.1],
-        [-11.8, -depthM / 2 - 23.4, 0.94, 4.6],
+        // Hero-plate iconic lush palm silhouettes framing garage left & behind house-garage gap
+        [leftClearX + 0.6, -depthM / 2 - 1.6, 1.14, 0.5],
+        [leftClearX + 3.2, -depthM / 2 - 2.2, 1.02, 1.4],
+        [-widthM / 2 - 1.35, -depthM / 2 - 2.2, 1.06, 2.1],
+        [leftClearX - 1.4, -depthM / 2 - 0.8, 1.08, 1.3],
+        // Dense flanking jungle borders on both outer sides (matches hero edges tightly)
+        [leftClearX - 2.4, -depthM / 2 + 1.8, 1.02, 1.8],
+        [leftClearX - 2.0, depthM / 2 + 2.0, 0.96, 5.1],
+        [widthM / 2 + 2.6, -depthM / 2 - 1.8, 1.18, 2.7],
+        [widthM / 2 + 3.8, -depthM / 2 + 1.4, 1.04, 4.1],
+        [widthM / 2 + 4.4, depthM / 2 + 1.2, 0.96, 1.1],
+        [leftClearX - 4.8, -depthM / 2 - 5.2, 1.28, 0.9],
+        [widthM / 2 + 6.4, -depthM / 2 - 4.8, 1.22, 3.3],
+        [leftClearX - 6.8, -depthM / 2 - 2.2, 1.32, 1.2],
+        [widthM / 2 + 8.6, -depthM / 2 - 2.6, 1.3, 3.9],
+        [leftClearX - 4.8, depthM / 2 + 5.2, 1.12, 2.6],
+        [widthM / 2 + 7.8, depthM / 2 + 4.2, 1.14, 4.8],
+        [leftClearX - 8.5, -depthM / 2 - 9.2, 1.4, 2.2],
+        [widthM / 2 + 10.2, -depthM / 2 - 9.5, 1.38, 3.5],
+        [leftClearX - 5.8, 4.2, 1.2, 0.6],
+        [widthM / 2 + 7.4, 3.6, 1.18, 3.1],
       ];
 
       // Tapered curving palm trunk via Lathe/Tube along natural coastal breeze curve
@@ -1352,6 +1660,14 @@ export function HouseViewport3D({
       let fIdxA = 0;
       let fIdxB = 0;
 
+      const palmAoGeo = new THREE.PlaneGeometry(2.6, 2.6);
+      palmAoGeo.rotateX(-Math.PI / 2);
+      const palmAoInst = new THREE.InstancedMesh(
+        palmAoGeo,
+        materials.contactShadow,
+        palmSpots.length,
+      );
+
       palmSpots.forEach(([px, pz, scale, yaw], idx) => {
         const py = sampleHillsideY(px, pz, hillsidePitchDeg, widthM / 2, depthM / 2) - 0.22;
         dummy.position.set(px, py, pz);
@@ -1359,6 +1675,12 @@ export function HouseViewport3D({
         dummy.scale.set(scale, scale, scale);
         dummy.updateMatrix();
         trunkInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(px, py + 0.14, pz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(scale * 1.1, 1, scale * 1.1);
+        dummy.updateMatrix();
+        palmAoInst.setMatrixAt(idx, dummy.matrix);
 
         const crownLocal = new THREE.Vector3(0.38 * scale, 6.12 * scale, 0.11 * scale);
         crownLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
@@ -1383,8 +1705,10 @@ export function HouseViewport3D({
       });
 
       trunkInst.instanceMatrix.needsUpdate = true;
+      palmAoInst.instanceMatrix.needsUpdate = true;
       frondInstA.instanceMatrix.needsUpdate = true;
       frondInstB.instanceMatrix.needsUpdate = true;
+      terrainGroup.add(palmAoInst);
       terrainGroup.add(trunkInst);
       terrainGroup.add(frondInstA);
       terrainGroup.add(frondInstB);
@@ -1393,18 +1717,32 @@ export function HouseViewport3D({
       // Each tree combines 3 intersecting curved leafy cluster cards + a tapered woody trunk
       const leafClusterGeo = new THREE.PlaneGeometry(3.4, 3.1);
       const canopySpots: [number, number, number, number][] = [];
-      for (let i = 0; i < 64; i++) {
+      for (let i = 0; i < 84; i++) {
         const ang = (i * 2.39996) % (Math.PI * 2);
-        const dist = 12.8 + (i % 14) * 2.7 + Math.floor(i / 14) * 3.2;
-        const cx = Math.cos(ang) * dist * 1.32;
-        const cz = Math.sin(ang) * dist * 0.94 - 5.0;
-        // Keep the single-story house, 15-ft lush lawn, detached garage, and Kingston + Rear vista unobstructed
-        if (cx > leftClearX - 1.5 && cx < widthM / 2 + 4.5 && Math.abs(cz - 1.0) < depthM / 2 + 7.5) continue;
-        if (cz > depthM * 0.35 && cx > leftClearX - 4.0 && cx < widthM * 0.9) continue;
-        if (cz < -depthM * 0.35 && cx > leftClearX - 8.5 && cx < widthM * 0.9 && cz > -depthM / 2 - 26) continue;
-        const sc = 0.85 + ((i * 7) % 9) * 0.16;
+        const dist = 10.5 + (i % 14) * 2.4 + Math.floor(i / 14) * 2.8;
+        const cx = Math.cos(ang) * dist * 1.28;
+        const cz = Math.sin(ang) * dist * 0.88 - 4.2;
+        // Keep the house pad, 15-ft lawn gap, garage driveway, and harbour vista clear while densely framing flanks
+        if (cx > leftClearX + 1.4 && cx < widthM / 2 + 1.6 && Math.abs(cz - 1.0) < depthM / 2 + 5.8) continue;
+        if (cz > depthM * 0.35 && cx > leftClearX - 0.5 && cx < widthM * 0.72) continue;
+        if (cz < -depthM * 0.35 && cx > leftClearX - 3.5 && cx < widthM * 0.65 && cz > -depthM / 2 - 24) continue;
+        const sc = 0.92 + ((i * 7) % 9) * 0.16;
         canopySpots.push([cx, cz, sc, ang]);
       }
+      // Explicit lush rainforest wall framing directly beside left garage curb & right house wall (hero 1:1)
+      const flankJungle: [number, number, number, number][] = [
+        [leftClearX + 1.1, -1.8, 1.05, 0.4],
+        [leftClearX + 0.6, 0.8, 0.96, 1.7],
+        [leftClearX + 0.3, 3.2, 0.92, 2.5],
+        [leftClearX - 1.2, -3.2, 1.24, 3.1],
+        [leftClearX - 1.8, -0.4, 1.18, 0.9],
+        [widthM / 2 + 1.9, -2.4, 1.12, 1.2],
+        [widthM / 2 + 2.3, 0.2, 1.02, 2.4],
+        [widthM / 2 + 2.1, 2.4, 0.92, 3.8],
+        [widthM / 2 + 3.6, -1.4, 1.28, 0.6],
+        [widthM / 2 + 4.2, 1.2, 1.18, 2.9],
+      ];
+      canopySpots.push(...flankJungle);
 
       const canopyTrunkGeo = new THREE.CylinderGeometry(0.11, 0.22, 2.4, 7);
       canopyTrunkGeo.translate(0, 1.2, 0);
@@ -1516,39 +1854,14 @@ export function HouseViewport3D({
       const isInGarageClearZone = (x: number, z: number) =>
         includeDetachedGarage && x >= garagePadMinX && x <= garagePadMaxX && z >= -4.2 && z <= 6.0;
 
-      // Perimeter ring neatly bordering the outside of the concrete terrace border
-      for (let i = 0; i < 46; i++) {
-        const t = i / 46;
-        const perim = t * 4;
-        let tx = 0;
-        let tz = 0;
-        const jitter = ((i * 19) % 10) * 0.1;
-        if (perim < 1) {
-          tx = -padW / 2 - 0.4 + perim * (padW + 0.8);
-          tz = padD / 2 + 0.4 + jitter;
-        } else if (perim < 2) {
-          tx = padW / 2 + 0.4 + jitter;
-          tz = padD / 2 - (perim - 1) * padD;
-        } else if (perim < 3) {
-          tx = padW / 2 - (perim - 2) * padW;
-          tz = -padD / 2 - 0.4 - jitter;
-        } else {
-          tx = -padW / 2 - 0.4 - jitter;
-          tz = -padD / 2 + (perim - 3) * padD;
-        }
-        if (!isInGarageClearZone(tx, tz)) {
-          tuftSpots.push([tx, tz, 0.52 + (i % 4) * 0.1, i * 0.7]);
-        }
-      }
-
-      // Scatter hillside ferns along flanks and rear slope (leaving front camera lawn clean)
-      for (let i = 0; i < 36; i++) {
+      // Scatter tropical hillside ferns strictly along outer flanks & far edges (keeping manicured yard clean)
+      for (let i = 0; i < 28; i++) {
         const ang = (i * 2.39996) % (Math.PI * 2);
-        const rad = Math.max(padW, padD) * 0.65 + 2.4 + (i % 8) * 1.1;
+        const rad = Math.max(padW, padD) * 0.85 + 9.5 + (i % 7) * 1.4;
         const tx = Math.cos(ang) * rad;
         const tz = Math.sin(ang) * rad;
-        if (tz < depthM / 2 + 2.0 && !isInGarageClearZone(tx, tz)) {
-          tuftSpots.push([tx, tz, 0.62 + (i % 4) * 0.12, ang]);
+        if (Math.abs(tx) > Math.max(padW * 0.72, 9.0) && !isInGarageClearZone(tx, tz)) {
+          tuftSpots.push([tx, tz, 0.58 + (i % 4) * 0.1, ang]);
         }
       }
 
@@ -1588,15 +1901,15 @@ export function HouseViewport3D({
       boulderInst.castShadow = cast;
       boulderInst.receiveShadow = recv;
       for (let i = 0; i < 14; i++) {
-        // Tuck natural limestone outcrops cleanly along the rear ridge & far flanks (keeping front lawn open & manicured)
-        const ang = Math.PI + (i / 13) * Math.PI * 1.15 - 0.1;
-        const radX = widthM / 2 + 7.2 + (i % 4) * 1.8;
-        const radZ = depthM / 2 + 5.2 + ((i * 3) % 4) * 1.5;
-        let bx = Math.cos(ang) * radX;
-        const bz = Math.sin(ang) * radZ;
-        if (bx < 0) bx -= DETACHED_GARAGE_GAP_M + DETACHED_GARAGE_WIDTH_M * 0.9;
+        // Tuck natural limestone outcrops strictly along far left & right jungle flanks (keeping front AND rear manicured lawns clean)
+        const isLeft = i < 7;
+        const sideIdx = i % 7;
+        const bx = isLeft
+          ? -widthM / 2 - DETACHED_GARAGE_GAP_M - DETACHED_GARAGE_WIDTH_M - 3.8 - (sideIdx % 3) * 2.2
+          : widthM / 2 + 4.4 + (sideIdx % 3) * 2.2;
+        const bz = -depthM / 2 - 2.4 + sideIdx * 1.9;
         const by = sampleHillsideY(bx, bz, hillsidePitchDeg, widthM / 2, depthM / 2) - 0.2;
-        const bs = 0.55 + (i % 4) * 0.26;
+        const bs = 0.52 + (i % 4) * 0.22;
         dummy.position.set(bx, by, bz);
         dummy.rotation.set(0.1 * i, i * 1.1, 0.08 * i);
         dummy.scale.set(bs, bs * 0.72, bs);
@@ -1609,86 +1922,97 @@ export function HouseViewport3D({
 
     // ==================== 2. STRICTLY SINGLE-STORY CONCRETE CURB + DETACHED 15-FT 2-CAR GARAGE ====================
     const foundationGroup = new THREE.Group();
-    const floorTopY = config.floorType === 'ply-cassettes' ? 0.48 : 0.26;
+    const floorTopY = isOnePiece ? 0 : config.floorType === 'ply-cassettes' ? 0.48 : 0.26;
 
-    refs.interiorGlow.position.y = floorTopY + 2.15;
-    refs.interiorGlow2.position.y = floorTopY + 2.15;
-    refs.interiorGlow3.position.y = floorTopY + 2.15;
-    refs.interiorSpill.position.y = floorTopY + 1.5;
+    refs.interiorGlow.position.set(-widthM * 0.34, floorTopY + lowerH + 0.08, 0.05);
+    refs.interiorGlow2.position.set(0, floorTopY + lowerH + 0.08, -0.05);
+    refs.interiorGlow3.position.set(widthM * 0.34, floorTopY + lowerH + 0.08, 0.05);
+    refs.interiorSpill.position.set(0, floorTopY + 1.15, depthM / 2 + 2.4);
 
-    // Grounded rounded-rectangle contact ambient occlusion beneath single-story slab curb
-    const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(widthM + 1.55, depthM + 1.55),
-      materials.rectContactShadow,
-    );
-    contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.008;
-    foundationGroup.add(contactShadow);
+    if (isOnePiece) {
+      // One Piece has ZERO foundation slab, piers, floor deck, upper row, roof, or building depth.
+      const panelShadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(BAY_W + 0.55, 0.7),
+        materials.rectContactShadow,
+      );
+      panelShadow.rotation.x = -Math.PI / 2;
+      panelShadow.position.set(0, 0.008, 0);
+      foundationGroup.add(panelShadow);
+    } else {
+      // Grounded rounded-rectangle contact ambient occlusion beneath single-story slab curb
+      const contactShadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(widthM + 1.55, depthM + 1.55),
+        materials.rectContactShadow,
+      );
+      contactShadow.rotation.x = -Math.PI / 2;
+      contactShadow.position.y = 0.008;
+      foundationGroup.add(contactShadow);
 
-    if (config.floorType === 'ply-cassettes') {
-      const cols = Math.max(2, baysX + 1);
-      const rows = Math.max(2, (baysZ || 1) + 1);
-      // Pier support grid underneath discrete 50-inch floor cassettes
-      for (let ix = 0; ix < cols; ix++) {
-        for (let iz = 0; iz < rows; iz++) {
-          const pier = new THREE.Mesh(
-            new THREE.BoxGeometry(0.28, 0.42, 0.28),
-            materials.concrete,
+      if (config.floorType === 'ply-cassettes') {
+        const cols = Math.max(2, baysX + 1);
+        const rows = Math.max(2, (baysZ || 1) + 1);
+        // Pier support grid underneath discrete 50-inch floor cassettes
+        for (let ix = 0; ix < cols; ix++) {
+          for (let iz = 0; iz < rows; iz++) {
+            const pier = new THREE.Mesh(
+              new THREE.BoxGeometry(0.28, 0.42, 0.28),
+              materials.concrete,
+            );
+            pier.position.set(
+              -widthM / 2 + (ix / (cols - 1)) * widthM,
+              0.19,
+              -depthM / 2 + (iz / (rows - 1)) * depthM,
+            );
+            pier.castShadow = cast;
+            pier.receiveShadow = recv;
+            foundationGroup.add(pier);
+          }
+        }
+      } else {
+        const slab = new THREE.Mesh(
+          new THREE.BoxGeometry(widthM + 0.56, 0.22, depthM + 0.56),
+          materials.concrete,
+        );
+        slab.position.set(0, 0.11, 0);
+        slab.castShadow = cast;
+        slab.receiveShadow = recv;
+        foundationGroup.add(slab);
+      }
+
+      // Discrete 50-inch Modular Floor Cassettes synchronized 1:1 with BOM computeRoofRows()
+      const floorCassettesGroup = new THREE.Group();
+      const normalizedFloorBays = normalizeFloorBays(baysX, config.floorBays);
+      const canonicalDepthIn = (baysZ > 0 ? baysZ : 1) * BAY_WIDTH_IN;
+      const canonicalLowerIn = config.specSystem === 'locked-timber' ? 90 : 98;
+      const floorRows = computeRoofRows(canonicalDepthIn, canonicalLowerIn);
+      const floorRowD = depthM / floorRows;
+      const floorCassetteH = config.floorType === 'ply-cassettes' ? 0.0889 : 0.055;
+      for (let ix = 0; ix < baysX; ix++) {
+        const fType: FloorBayType = normalizedFloorBays[ix] ?? 'PL';
+        const fx = -widthM / 2 + (ix + 0.5) * BAY_W;
+        for (let iz = 0; iz < floorRows; iz++) {
+          const fz = -depthM / 2 + (iz + 0.5) * floorRowD;
+          const floorCassette = buildPhotorealisticFloorCassette(
+            fType,
+            BAY_W,
+            floorRowD,
+            floorCassetteH,
+            materials,
+            cast,
+            recv,
+            { kind: 'floor', index: ix },
+            refs.clickableMeshes,
           );
-          pier.position.set(
-            -widthM / 2 + (ix / (cols - 1)) * widthM,
-            0.19,
-            -depthM / 2 + (iz / (rows - 1)) * depthM,
-          );
-          pier.castShadow = cast;
-          pier.receiveShadow = recv;
-          foundationGroup.add(pier);
+          floorCassette.position.set(fx, floorTopY - floorCassetteH / 2, fz);
+          floorCassettesGroup.add(floorCassette);
         }
       }
-    } else {
-      const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(widthM + 0.56, 0.22, depthM + 0.56),
-        materials.concrete,
-      );
-      slab.position.set(0, 0.11, 0);
-      slab.castShadow = cast;
-      slab.receiveShadow = recv;
-      foundationGroup.add(slab);
+      houseGroup.add(floorCassettesGroup);
+      refs.animatedLayers.push({ obj: floorCassettesGroup, targetY: 0, order: 0 });
     }
-
-    // Discrete 50-inch Modular Floor Cassettes synchronized 1:1 with BOM computeRoofRows()
-    const floorCassettesGroup = new THREE.Group();
-    const normalizedFloorBays = normalizeFloorBays(baysX, config.floorBays);
-    const canonicalDepthIn = (baysZ > 0 ? baysZ : 1) * BAY_WIDTH_IN;
-    const canonicalLowerIn = config.specSystem === 'locked-timber' ? 90 : 98;
-    const floorRows = computeRoofRows(canonicalDepthIn, canonicalLowerIn);
-    const floorRowD = depthM / floorRows;
-    const floorCassetteH = config.floorType === 'ply-cassettes' ? 0.0889 : 0.055;
-    for (let ix = 0; ix < baysX; ix++) {
-      const fType: FloorBayType = normalizedFloorBays[ix] ?? 'PL';
-      const fx = -widthM / 2 + (ix + 0.5) * BAY_W;
-      for (let iz = 0; iz < floorRows; iz++) {
-        const fz = -depthM / 2 + (iz + 0.5) * floorRowD;
-        const floorCassette = buildPhotorealisticFloorCassette(
-          fType,
-          BAY_W,
-          floorRowD,
-          floorCassetteH,
-          materials,
-          cast,
-          recv,
-          { kind: 'floor', index: ix },
-          refs.clickableMeshes,
-        );
-        floorCassette.position.set(fx, floorTopY - floorCassetteH / 2, fz);
-        floorCassettesGroup.add(floorCassette);
-      }
-    }
-    houseGroup.add(floorCassettesGroup);
-    refs.animatedLayers.push({ obj: floorCassettesGroup, targetY: 0, order: 0 });
 
     // Subtle concrete entry step aligned under any front DR door bay + soft contact AO
-    const frontDoorIdx = config.walls.front.indexOf('DR');
+    const frontDoorIdx = !isOnePiece ? config.walls.front.indexOf('DR') : -1;
     if (frontDoorIdx >= 0) {
       const stepX = -widthM / 2 + (frontDoorIdx + 0.5) * BAY_W;
       const stepAo = new THREE.Mesh(
@@ -1731,39 +2055,41 @@ export function HouseViewport3D({
       garageResult.setLightingMode(sunPresetRef.current);
       foundationGroup.add(garageResult.group);
 
-      // Architectural bronze path bollards flanking the 15-ft stepping-stone walk & front entry
-      const gLayout = getDetachedGarageLayout(widthM, depthM);
-      const bollardCoords: [number, number][] = [
-        [gLayout.steppingStoneXs[0] - 0.15, gLayout.steppingStoneZ + 0.62],
-        [gLayout.steppingStoneXs[2], gLayout.steppingStoneZ + 0.62],
-        [gLayout.steppingStoneXs[4] + 0.15, gLayout.steppingStoneZ + 0.62],
-        [-widthM * 0.32, depthM / 2 + 1.48],
-        [0, depthM / 2 + 1.48],
-        [widthM * 0.32, depthM / 2 + 1.48],
-      ];
-      for (const [bx, bz] of bollardCoords) {
-        const post = new THREE.Mesh(
-          new THREE.BoxGeometry(0.085, 0.56, 0.085),
-          materials.anodized,
-        );
-        post.position.set(bx, 0.28, bz);
-        post.castShadow = cast;
-        post.receiveShadow = recv;
-        foundationGroup.add(post);
+      // Subtle architectural bronze path bollards shown ONLY during golden hour / dusk (zero lawn clutter in daytime hero photo)
+      if (sunPresetRef.current === 'golden' || sunPresetRef.current === 'dusk') {
+        const gLayout = getDetachedGarageLayout(widthM, depthM);
+        const bollardCoords: [number, number][] = [
+          [gLayout.steppingStoneXs[0] - 0.15, gLayout.steppingStoneZ + 0.62],
+          [gLayout.steppingStoneXs[2], gLayout.steppingStoneZ + 0.62],
+          [gLayout.steppingStoneXs[4] + 0.15, gLayout.steppingStoneZ + 0.62],
+          [-widthM * 0.32, depthM / 2 + 1.48],
+          [0, depthM / 2 + 1.48],
+          [widthM * 0.32, depthM / 2 + 1.48],
+        ];
+        for (const [bx, bz] of bollardCoords) {
+          const post = new THREE.Mesh(
+            new THREE.BoxGeometry(0.085, 0.56, 0.085),
+            materials.anodized,
+          );
+          post.position.set(bx, 0.28, bz);
+          post.castShadow = cast;
+          post.receiveShadow = recv;
+          foundationGroup.add(post);
 
-        const diffuser = new THREE.Mesh(
-          new THREE.BoxGeometry(0.072, 0.11, 0.072),
-          materials.pendantLamp,
-        );
-        diffuser.position.set(bx, 0.48, bz);
-        foundationGroup.add(diffuser);
+          const diffuser = new THREE.Mesh(
+            new THREE.BoxGeometry(0.072, 0.11, 0.072),
+            materials.pendantLamp,
+          );
+          diffuser.position.set(bx, 0.48, bz);
+          foundationGroup.add(diffuser);
 
-        const cap = new THREE.Mesh(
-          new THREE.BoxGeometry(0.1, 0.032, 0.1),
-          materials.anodized,
-        );
-        cap.position.set(bx, 0.565, bz);
-        foundationGroup.add(cap);
+          const cap = new THREE.Mesh(
+            new THREE.BoxGeometry(0.1, 0.032, 0.1),
+            materials.anodized,
+          );
+          cap.position.set(bx, 0.565, bz);
+          foundationGroup.add(cap);
+        }
       }
     } else if (foundationOnly && !isSingleLine && baysX >= 4) {
       // Site & Foundation Pad uses exact getDetachedGarageLayout() matching Live 3D garage 1:1
@@ -1804,7 +2130,7 @@ export function HouseViewport3D({
     }
 
     // Site & Foundation Mode: Crisp architectural wireframe envelope + 50" perimeter bay anchor plates
-    if (foundationOnly) {
+    if (foundationOnly && !isOnePiece) {
       const envH = lowerH + (config.upperRow ? UPPER_H : 0);
       const envBox = new THREE.BoxGeometry(widthM, envH, depthM);
       const envEdges = new THREE.EdgesGeometry(envBox);
@@ -1827,8 +2153,8 @@ export function HouseViewport3D({
       }
     }
 
-    // Optional Deck / Fence Context Modes (zero unsolicited side deck on Base hillside residence)
-    if (placementMode === 'deck') {
+    // Optional Deck / Fence Context Modes (never attached to standalone One Piece panel)
+    if (!isOnePiece && placementMode === 'deck') {
       const deckVeranda = new THREE.Mesh(
         new THREE.BoxGeometry(widthM + 0.4, 0.12, 2.35),
         materials.cedarFrame,
@@ -1837,7 +2163,7 @@ export function HouseViewport3D({
       deckVeranda.castShadow = cast;
       deckVeranda.receiveShadow = recv;
       foundationGroup.add(deckVeranda);
-    } else if (placementMode === 'fence') {
+    } else if (!isOnePiece && placementMode === 'fence') {
       for (let i = 0; i < 4; i++) {
         const fenceBay = buildPhotorealisticCassette(
           'SO',
@@ -1854,7 +2180,7 @@ export function HouseViewport3D({
 
     houseGroup.add(foundationGroup);
 
-    if (foundationOnly) {
+    if (foundationOnly && !isOnePiece) {
       refs.requestRender();
       return;
     }
@@ -1897,7 +2223,7 @@ export function HouseViewport3D({
           lowerGroup.add(cassette);
         }
 
-        if (config.upperRow && layers.clerestory) {
+        if (!isOnePiece && config.upperRow && layers.clerestory) {
           const upperType: UpperBayType = upperRun[idx] ?? 'UG';
           const upper = buildPhotorealisticUpperClerestory(
             upperType,
@@ -1916,11 +2242,15 @@ export function HouseViewport3D({
       });
     };
 
-    addWallRun('front', config.walls.front, -widthM / 2, depthM / 2, 1, 0, 0);
-    if (!isSingleLine) {
-      addWallRun('rear', config.walls.rear, widthM / 2, -depthM / 2, -1, 0, Math.PI);
-      addWallRun('left', config.walls.left, -widthM / 2, -depthM / 2, 0, 1, -Math.PI / 2);
-      addWallRun('right', config.walls.right, widthM / 2, depthM / 2, 0, -1, Math.PI / 2);
+    if (isOnePiece) {
+      addWallRun('front', [config.walls.front[0] ?? 'SO'], -widthM / 2, 0, 1, 0, 0);
+    } else {
+      addWallRun('front', config.walls.front, -widthM / 2, depthM / 2, 1, 0, 0);
+      if (!isSingleLine) {
+        addWallRun('rear', config.walls.rear, widthM / 2, -depthM / 2, -1, 0, Math.PI);
+        addWallRun('left', config.walls.left, -widthM / 2, -depthM / 2, 0, 1, -Math.PI / 2);
+        addWallRun('right', config.walls.right, widthM / 2, depthM / 2, 0, -1, Math.PI / 2);
+      }
     }
 
     // 3×3" Dark Galvanized Steel Corner Tubes in Live Spec (50×98" · 3" Tubes); Zero Steel in Locked Timber
@@ -1994,29 +2324,29 @@ export function HouseViewport3D({
         interiorGroup.add(chairB);
       }
 
-      // Oiled-cedar kitchen island + honed limestone countertop
+      // Oiled-cedar kitchen island tucked subtly behind left solid bays (never glaring white inside glass bay 6)
       const island = new THREE.Mesh(
-        new THREE.BoxGeometry(2.4, 0.9, 0.84),
-        materials.cedarPly,
+        new THREE.BoxGeometry(2.4, 0.88, 0.84),
+        materials.cedarFrame,
       );
-      island.position.set(widthM * 0.2, floorTopY + 0.45, -depthM * 0.24);
+      island.position.set(-widthM * 0.24, floorTopY + 0.44, -depthM * 0.28);
       island.castShadow = cast;
       island.receiveShadow = recv;
       interiorGroup.add(island);
 
       const counter = new THREE.Mesh(
-        new THREE.BoxGeometry(2.48, 0.05, 0.9),
-        materials.concrete,
+        new THREE.BoxGeometry(2.48, 0.045, 0.9),
+        materials.interiorWarmFloor,
       );
-      counter.position.set(widthM * 0.2, floorTopY + 0.925, -depthM * 0.24);
+      counter.position.set(-widthM * 0.24, floorTopY + 0.905, -depthM * 0.28);
       interiorGroup.add(counter);
 
-      // Minimalist linen lounge sofa + oak frame base + low coffee table
+      // Minimalist warm-linen lounge sofa tucked behind right louver bays (keeps clear glass bay 6 unobstructed)
       const sofaBase = new THREE.Mesh(
         new THREE.BoxGeometry(2.35, 0.34, 0.94),
         materials.fabricSofa,
       );
-      sofaBase.position.set(widthM * 0.16, floorTopY + 0.26, depthM * 0.18);
+      sofaBase.position.set(widthM * 0.32, floorTopY + 0.26, -depthM * 0.14);
       sofaBase.castShadow = cast;
       interiorGroup.add(sofaBase);
 
@@ -2024,36 +2354,36 @@ export function HouseViewport3D({
         new THREE.BoxGeometry(2.42, 0.08, 0.98),
         materials.furnitureWood,
       );
-      sofaFrame.position.set(widthM * 0.16, floorTopY + 0.08, depthM * 0.18);
+      sofaFrame.position.set(widthM * 0.32, floorTopY + 0.08, -depthM * 0.14);
       interiorGroup.add(sofaFrame);
 
       const sofaBack = new THREE.Mesh(
         new THREE.BoxGeometry(2.35, 0.48, 0.22),
         materials.fabricSofa,
       );
-      sofaBack.position.set(widthM * 0.16, floorTopY + 0.56, depthM * 0.18 + 0.35);
+      sofaBack.position.set(widthM * 0.32, floorTopY + 0.56, -depthM * 0.14 + 0.35);
       interiorGroup.add(sofaBack);
 
-      // Warm Sculptural Hanging Pendant Globes (creating the warm interior lantern glow)
-      const ceilY = floorTopY + lowerH + (config.upperRow ? UPPER_H : 0) + 0.1;
+      // Sculptural Hanging Pendant Globes seated lower inside the room (out of the upper clerestory sightline)
+      const ceilY = floorTopY + lowerH + (config.upperRow ? UPPER_H : 0) + 0.08;
       for (const [px, pz] of [
         [tableX, tableZ],
-        [widthM * 0.16, depthM * 0.06],
-        [widthM * 0.2, -depthM * 0.24],
+        [widthM * 0.14, -depthM * 0.16],
+        [-widthM * 0.24, -depthM * 0.28],
       ]) {
-        const cordH = Math.max(0.45, ceilY - (floorTopY + 2.38));
+        const cordH = Math.max(0.55, ceilY - (floorTopY + 2.02));
         const cord = new THREE.Mesh(
           new THREE.CylinderGeometry(0.008, 0.008, cordH, 6),
           materials.anodized,
         );
-        cord.position.set(px, floorTopY + 2.38 + cordH / 2, pz);
+        cord.position.set(px, floorTopY + 2.02 + cordH / 2, pz);
         interiorGroup.add(cord);
 
         const globe = new THREE.Mesh(
-          new THREE.SphereGeometry(0.15, 16, 12),
+          new THREE.SphereGeometry(0.115, 16, 12),
           materials.pendantLamp,
         );
-        globe.position.set(px, floorTopY + 2.32, pz);
+        globe.position.set(px, floorTopY + 1.98, pz);
         interiorGroup.add(globe);
       }
 
@@ -2184,10 +2514,9 @@ export function HouseViewport3D({
         }
       }
 
-      // Seat the rear (-Z) bottom of the 2x6 rafters FLUSH on top of the level rear top plate
-      // (zero clipping into rear clerestories; minimal ~2-6" 2% slope heel tucked cleanly under rafters)
-      const rafterH = 0.145;
-      const rafterLocalY = -0.0725;
+      // Seat the rear (-Z) bottom of the deep 2x8 rafters FLUSH on top of the level rear top plate
+      const rafterH = 0.215;
+      const rafterLocalY = -rafterH / 2;
       const rafterBottomLocalY = rafterLocalY - rafterH / 2;
       const topPlateY = wallTopY + headerH;
       const heelRise = depthM * Math.sin(pitchRad);
@@ -2248,6 +2577,16 @@ export function HouseViewport3D({
       const roofAssembly = new THREE.Group();
       roofAssembly.position.set(0, roofPivotY, 0);
       roofAssembly.rotation.x = -pitchRad;
+
+      // Dark shadowed recessed underside soffit slab so clerestory windows show rich shaded timber depth (zero hollow sky glare!)
+      if (!isSingleLine && !layers.cutaway) {
+        const darkSoffit = new THREE.Mesh(
+          new THREE.BoxGeometry(roofW - 0.08, 0.035, roofD - 0.08),
+          materials.anodized,
+        );
+        darkSoffit.position.set(0, -0.015, 0);
+        roofAssembly.add(darkSoffit);
+      }
 
       // Exposed 2x6 structural oiled-cedar rafters at every 50" bay stile AND half-bay midpoints
       const rafterSteps = baysX * 2 + 1;
@@ -2391,7 +2730,7 @@ export function HouseViewport3D({
     }
 
     refs.requestRender();
-  }, [config, layers, placementMode, hillsidePitchDeg, foundationOnly]);
+  }, [config, layers, placementMode, hillsidePitchDeg, foundationOnly, engineReady]);
 
   // Smooth 4-Stage "Watch Go Up" Sequential Architectural Assembly Simulation
   useEffect(() => {
@@ -2540,21 +2879,57 @@ export function HouseViewport3D({
     };
   }, [explodedFactor, foundationOnly, config, layers]);
 
-  const hudHintText = foundationOnly
-    ? 'Site & Foundation · Drag to orbit · Click any 50" Floor Cassette to swap'
-    : explodedFactor > 0.02
-      ? `Exploded Assembly (${Math.round(explodedFactor * 100)}%) · Inspect 50" load paths & M12 joinery · Click any cassette to swap`
-      : layers.cutaway
-        ? 'Architectural Cutaway · Front walls & front roof opened · Click any cassette to swap'
-        : 'Drag to orbit · Scroll to zoom · Click any Roof, Upper, Lower, or Floor cassette to swap';
+  const hudHintText =
+    config.presetId === 'one-piece'
+      ? `Module 1×0 · 50 × ${config.specSystem === 'locked-timber' ? 90 : 98} × 3.5" standalone cassette (0 sq ft footprint) · Click to cycle infill`
+      : foundationOnly
+        ? 'Site & Foundation · Drag to orbit · Click any 50" Floor Cassette to swap'
+        : explodedFactor > 0.02
+          ? `Exploded Assembly (${Math.round(explodedFactor * 100)}%) · Inspect 50" load paths & M12 joinery · Click any cassette to swap`
+          : layers.cutaway
+            ? 'Architectural Cutaway · Front walls & front roof opened · Click any cassette to swap'
+            : 'Drag to orbit · Scroll to zoom · Click any Roof, Upper, Lower, or Floor cassette to swap';
 
   return (
     <div className="relative w-full h-full select-none">
       <div
         ref={mountRef}
+        tabIndex={0}
+        aria-label="Interactive 3D architectural viewport. Drag or use arrow keys to orbit, scroll or pinch to zoom, click any cassette to swap."
         data-testid="house-3d-canvas"
-        className="w-full h-full cursor-grab active:cursor-grabbing"
+        data-orbit-locked="false"
+        data-render-backend={renderMeta.backend}
+        data-fallback-reason={renderMeta.reason}
+        data-quality-tier={renderMeta.qualityTier}
+        data-camera-fov={String(renderMeta.liveFov)}
+        data-load-pct={String(renderMeta.loadPct)}
+        className="w-full h-full cursor-grab active:cursor-grabbing outline-none"
+        style={{ touchAction: 'none' }}
       />
+      {renderMeta.contextLost && (
+        <div
+          role="status"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#0B0C0D]/90 px-4 text-center"
+        >
+          <div className="max-w-xs rounded-2xl border border-white/15 bg-[#131314] px-5 py-4 text-xs text-[#F2F3F1] space-y-1.5 shadow-xl">
+            <p className="font-semibold text-[#D9A77A]">Recovering 3D Graphics Context…</p>
+            <p className="text-[#C4C7C5]">
+              Your browser paused GPU access. Rendering will resume automatically once restored.
+            </p>
+          </div>
+        </div>
+      )}
+      {renderMeta.loadPct > 0 && renderMeta.loadPct < 100 && (
+        <div
+          className="pointer-events-none absolute top-0 left-0 right-0 h-0.5 bg-white/10"
+          aria-label="Loading high-resolution textures"
+        >
+          <div
+            className="h-full bg-[#C8A464] transition-all duration-300"
+            style={{ width: `${renderMeta.loadPct}%` }}
+          />
+        </div>
+      )}
       {/* Soft Pill Google Carbon Floating HUD (Zero blue, zero backdrop-filter over WebGL!) */}
       {!hideOverlayHud && (
         <div className="pointer-events-none absolute top-3.5 left-3.5 right-3.5 flex flex-wrap items-center gap-2">
@@ -2635,8 +3010,8 @@ function buildPhotorealisticCassette(
   clickables?: THREE.Object3D[],
 ): THREE.Group {
   const grp = new THREE.Group();
-  const stileW = 1.5 * INCH_TO_M; // exact milled 1.5" face width of 2x4 structural perimeter chassis
-  const gap = 0.006; // crisp 6mm recessed shadow-line joint between edge-bolted 50" bays
+  const stileW = 2.45 * INCH_TO_M; // Bold architectural oiled-cedar frame profile matching hero photo 1:1
+  const gap = 0.008; // Crisp dark recessed shadow-line joint between edge-bolted 50" bays
   const w = bayW - gap;
   const d = CASSETTE_D;
 
@@ -2669,15 +3044,41 @@ function buildPhotorealisticCassette(
   const innerH = bayH - stileW * 2;
 
   if (type === 'SO' || type === 'SV') {
+    // Subtle deterministic per-bay oiled cedar plywood tone variation across adjacent bays
+    const plyVariants = materials.cedarPlyVariants;
+    const baySalt = clickMeta ? getBayWoodTint(clickMeta.side, clickMeta.index) : 1;
+    const vIdx = plyVariants.length > 0
+      ? Math.min(plyVariants.length - 1, Math.max(0, Math.floor(((baySalt - 0.9) / 0.18) * plyVariants.length)))
+      : 0;
+    const plyMat = plyVariants[vIdx] ?? materials.cedarPly;
+
     // Recessed 1/2" oiled cedar plywood web seated cleanly inside the 0.502" dado groove
     const ply = new THREE.Mesh(
       new THREE.BoxGeometry(innerW + 0.012, innerH + 0.012, 0.022),
-      materials.cedarPly,
+      plyMat,
     );
     ply.position.set(0, bayH / 2, 0.008);
     ply.castShadow = cast;
     ply.receiveShadow = recv;
     grp.add(ply);
+
+    // Deep crisp dark architectural dado-groove ambient occlusion reveal strips around inner perimeter
+    const aoThick = 0.028;
+    for (const side of [-1, 1]) {
+      const vAo = new THREE.Mesh(
+        new THREE.PlaneGeometry(aoThick * 1.45, innerH),
+        materials.dadoShadow,
+      );
+      vAo.position.set(side * (innerW / 2 - aoThick * 0.5), bayH / 2, 0.022);
+      grp.add(vAo);
+
+      const hAo = new THREE.Mesh(
+        new THREE.PlaneGeometry(innerW, aoThick * 1.45),
+        materials.dadoShadow,
+      );
+      hAo.position.set(0, bayH / 2 + side * (innerH / 2 - aoThick * 0.5), 0.022);
+      grp.add(hAo);
+    }
 
     if (type === 'SV') {
       // Exterior top & bottom horizontal louver vents matching rear elevation architecture
@@ -2766,35 +3167,35 @@ function buildPhotorealisticCassette(
     glass.position.set(0, bayH / 2, 0.004);
     grp.add(glass);
   } else if (type === 'LV') {
-    // Subtle insect mesh backing + 20 warm sunlit angled oiled-cedar trade-wind louver blades
+    // Rich dark interior backing + 24 dense tight horizontal oiled-cedar louver blades matching hero photo 1:1
     const meshBack = new THREE.Mesh(
-      new THREE.BoxGeometry(innerW, innerH, 0.006),
+      new THREE.BoxGeometry(innerW, innerH, 0.014),
       materials.louverScreen,
     );
-    meshBack.position.set(0, bayH / 2, -0.022);
+    meshBack.position.set(0, bayH / 2, -0.026);
     grp.add(meshBack);
 
-    const slatCount = 20;
+    const slatCount = 24;
     const step = innerH / slatCount;
     for (let s = 0; s < slatCount; s++) {
       const slat = new THREE.Mesh(
-        new THREE.BoxGeometry(innerW - 0.006, 0.018, 0.064),
+        new THREE.BoxGeometry(innerW - 0.004, 0.028, 0.072),
         materials.cedarLouver,
       );
-      slat.position.set(0, stileW + step * (s + 0.5), 0.012);
-      slat.rotation.x = 0.36;
+      slat.position.set(0, stileW + step * (s + 0.5), 0.014);
+      slat.rotation.x = 0.24;
       slat.castShadow = cast;
       slat.receiveShadow = recv;
       grp.add(slat);
     }
   } else if (type === 'DR') {
-    // Pre-hung flush oiled-cedar solid wood door leaf with 3 brushed stainless hinges + lever
+    // Pre-hung flush lighter honey-amber oiled-cedar solid wood door leaf matching hero photo
     const doorW = innerW - 0.024;
     const doorH = innerH - 0.016;
 
     const doorLeaf = new THREE.Mesh(
       new THREE.BoxGeometry(doorW, doorH, 0.046),
-      materials.cedarPly,
+      materials.cedarDoorLeaf,
     );
     doorLeaf.position.set(0, stileW + doorH / 2 + 0.008, 0.008);
     doorLeaf.castShadow = cast;
@@ -2859,8 +3260,8 @@ function buildPhotorealisticUpperClerestory(
   clickables?: THREE.Object3D[],
 ): THREE.Group {
   const grp = new THREE.Group();
-  const stileW = 1.5 * INCH_TO_M; // exact milled 1.5" face width matching lower 2x4 stiles 1-to-1
-  const gap = 0.006;
+  const stileW = 2.45 * INCH_TO_M; // Bold architectural stile width matching lower bays 1-to-1
+  const gap = 0.008;
   const w = bayW - gap;
   const d = CASSETTE_D;
 

@@ -27,6 +27,7 @@ import {
   filterProjectDossiers,
   generateProjectDossierText,
   getDossierPrice,
+  PROJECT_DOSSIERS,
   ProjectDossier,
   SENSORY_MATERIALS,
 } from '../lib/projectDossiers';
@@ -38,7 +39,6 @@ interface MonographHomeProps {
   siteSettings: SiteSettings;
   onOpenBuilder: (presetId?: PresetId) => void;
   onOpenCatalogue: (code?: PieceCode) => void;
-  onOpenBrief: () => void;
   onOpenLibrary: () => void;
   onOpenTrack: () => void;
   onOpenStaffPortal: () => void;
@@ -69,7 +69,6 @@ export function MonographHome({
   siteSettings,
   onOpenBuilder,
   onOpenCatalogue,
-  onOpenBrief,
   onOpenLibrary,
   onOpenTrack,
   onOpenStaffPortal,
@@ -127,11 +126,11 @@ export function MonographHome({
 
   return (
     <div className="bg-[#F7F8F7]">
-      {/* === 1. SCULPTURAL ROUNDED-CORNER ARCHITECTURAL HERO === */}
+      {/* === 1. CLEAN ROUNDED-CORNER ARCHITECTURAL HERO (ZERO BLACK FRAME/BACKDROP) === */}
       <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
-        <div className="rounded-[28px] sm:rounded-[34px] overflow-hidden bg-[#0E0F10] text-[#F2F3F1] border border-[#E3E5E2]/80 shadow-[0_24px_60px_-24px_rgba(14,15,16,0.34)]">
-          {/* Pure Unobstructed Daylight Photograph with Rounded Top Corners */}
-          <div className="relative h-[380px] sm:h-[470px] lg:h-[540px] w-full overflow-hidden bg-[#141618]">
+        <div className="space-y-6 sm:space-y-7">
+          {/* Pure Unobstructed Daylight Photograph with Rounded Corners on All Sides */}
+          <div className="relative h-[380px] sm:h-[470px] lg:h-[540px] w-full rounded-[28px] sm:rounded-[34px] overflow-hidden shadow-[0_20px_50px_-24px_rgba(19,19,20,0.22)]">
             <img
               src={activeHero.asset.src}
               alt={activeHero.asset.alt}
@@ -139,20 +138,10 @@ export function MonographHome({
               className="w-full h-full object-cover object-[50%_58%] transition-all duration-700"
             />
 
-            {/* Feather-light edge protection solely behind floating corner pills */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/26 to-transparent"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/44 via-black/10 to-transparent"
-            />
-
             {/* Optional Architectural Blueprint Datum Overlay */}
             {showBlueprintDatum && (
               <div
-                className="absolute inset-0 bg-[#0E0F10]/26 pointer-events-none transition-opacity"
+                className="absolute inset-0 bg-[#0E0F10]/22 pointer-events-none transition-opacity"
                 aria-hidden="true"
               >
                 <svg viewBox="0 0 1200 550" preserveAspectRatio="none" className="w-full h-full">
@@ -166,7 +155,7 @@ export function MonographHome({
                         x2={x}
                         y2={475}
                         stroke="#F2F3F1"
-                        strokeOpacity="0.55"
+                        strokeOpacity="0.65"
                         strokeWidth="1"
                         strokeDasharray="4 4"
                       />
@@ -174,23 +163,23 @@ export function MonographHome({
                   })}
                   <line x1={420} y1={245} x2={1086} y2={245} stroke="#D9A77A" strokeWidth="2" />
                   <line x1={420} y1={112} x2={1086} y2={112} stroke="#F2F3F1" strokeWidth="1.5" />
-                  <rect x={630} y={94} width={246} height={26} rx={13} fill="#0E0F10" fillOpacity="0.9" />
+                  <rect x={630} y={94} width={246} height={26} rx={13} fill="#FFFFFF" fillOpacity="0.92" />
                   <text
                     x={753}
                     y={111}
                     textAnchor="middle"
-                    fill="#F2F3F1"
+                    fill="#131314"
                     fontSize="12"
                     fontFamily="JetBrains Mono, monospace"
                   >
                     9 × 50&quot; BAYS · 37.5 FT SPAN
                   </text>
-                  <rect x={770} y={214} width={274} height={24} rx={12} fill="#0E0F10" fillOpacity="0.9" />
+                  <rect x={770} y={214} width={274} height={24} rx={12} fill="#FFFFFF" fillOpacity="0.92" />
                   <text
                     x={907}
                     y={230}
                     textAnchor="middle"
-                    fill="#D9A77A"
+                    fill="#8F5B30"
                     fontSize="11"
                     fontFamily="JetBrains Mono, monospace"
                   >
@@ -206,24 +195,21 @@ export function MonographHome({
                 type="button"
                 onClick={() => setShowBlueprintDatum((v) => !v)}
                 aria-pressed={showBlueprintDatum}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-md ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-sm backdrop-blur-md ${
                   showBlueprintDatum
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] border-[#F2F3F1] font-semibold'
-                    : 'bg-[#0E0F10]/82 text-[#F2F3F1] border-white/18 hover:bg-[#1E2022]'
+                    ? 'bg-[#131314] text-[#F2F3F1] border-[#131314] font-semibold'
+                    : 'bg-[#FFFFFF]/88 text-[#131314] border-[#131314]/12 hover:bg-[#FFFFFF]'
                 }`}
               >
-                <Ruler className="w-3.5 h-3.5 text-[#D9A77A]" aria-hidden="true" />
+                <Ruler className="w-3.5 h-3.5 text-[#8F5B30]" aria-hidden="true" />
                 {showBlueprintDatum ? 'Hide 50" Datum' : '50" Datum'}
               </button>
-              <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-full bg-[#0E0F10]/82 border border-white/18 font-mono text-[11px] text-[#F2F3F1] tabular-nums shadow-md">
-                0{heroIdx + 1} / 0{HERO_PLATES.length}
-              </span>
             </div>
 
-            {/* Bottom-Right Plate Switcher Floating Cleanly Over Edge */}
-            <div className="absolute bottom-4 right-4 sm:bottom-5 sm:right-5 z-20 flex flex-col items-end gap-1.5">
+            {/* Bottom-Right Plate Switcher */}
+            <div className="absolute bottom-3 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 z-20 flex justify-center sm:justify-end">
               <div
-                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#0E0F10]/86 border border-white/16 shadow-lg"
+                className="inline-flex items-center gap-0.5 sm:gap-1 p-1 rounded-full bg-[#FFFFFF]/88 backdrop-blur-md border border-[#131314]/12 shadow-sm max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 role="tablist"
                 aria-label="Architectural cinema plates"
               >
@@ -234,10 +220,10 @@ export function MonographHome({
                     role="tab"
                     aria-selected={heroIdx === idx}
                     onClick={() => setHeroIdx(idx)}
-                    className={`px-3.5 py-1.5 rounded-full text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                    className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-[10px] sm:text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       heroIdx === idx
-                        ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                        : 'text-[#C4C7C5] hover:text-white'
+                        ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                        : 'text-[#3C3E40] hover:text-[#131314]'
                     }`}
                   >
                     {plate.label}
@@ -245,29 +231,22 @@ export function MonographHome({
                 ))}
               </div>
             </div>
-
-            {/* Bottom-Left Subtle Caption Dimension Tag */}
-            <div className="hidden sm:block absolute bottom-4 left-5 z-20">
-              <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#0E0F10]/78 border border-white/14 font-mono text-[10px] text-[#F2F3F1] shadow-md">
-                {activeHero.asset.dimensions}
-              </span>
-            </div>
           </div>
 
-          {/* Editorial Headline, CTAs & Action Row Seated Cleanly Below the Photograph */}
-          <div className="px-6 sm:px-8 lg:px-10 py-6 sm:py-7 bg-[#0E0F10] flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-t border-white/[0.08]">
+          {/* Editorial Headline, CTAs & Action Row Seated Cleanly on the Light Alabaster Canvas */}
+          <div className="px-1 sm:px-2 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-2.5">
-              <p className="font-mono text-[11px] text-[#D9A77A] tracking-[0.04em]">
+              <p className="font-mono text-[11px] text-[#8F5B30] tracking-[0.04em]">
                 {[siteSettings.studioName, siteSettings.locationLabel, siteSettings.editionLabel]
                   .filter(Boolean)
                   .join(' · ')}
               </p>
 
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-[46px] font-semibold tracking-[-0.03em] text-[#FFFFFF] leading-[1.04] [text-wrap:balance]">
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[46px] font-semibold tracking-[-0.03em] text-[#131314] leading-[1.04] [text-wrap:balance]">
                 {siteSettings.heroHeadline}
               </h1>
 
-              <p className="text-sm sm:text-[15px] text-[#C8CBC9] max-w-xl leading-relaxed">
+              <p className="text-sm sm:text-[15px] text-[#5E6063] max-w-xl leading-relaxed">
                 {siteSettings.heroSubheadline}
               </p>
             </div>
@@ -276,9 +255,9 @@ export function MonographHome({
               <button
                 type="button"
                 onClick={() => onOpenBuilder('base')}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#F2F3F1] text-[#0E0F10] hover:bg-[#FFFFFF] shadow-[0_8px_24px_rgba(0,0,0,0.35)] transition-all cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] shadow-[0_8px_22px_rgba(19,19,20,0.16)] transition-all cursor-pointer whitespace-nowrap"
               >
-                <Box className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                <Box className="w-4 h-4 text-[#D9A77A]" aria-hidden="true" />
                 Launch Reality 360°
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -286,15 +265,15 @@ export function MonographHome({
               <button
                 type="button"
                 onClick={() => onOpenCatalogue()}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#1A1C1E] border border-white/20 text-[#F2F3F1] hover:bg-[#24272A] transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#E3E5E2] text-[#131314] hover:bg-[#EFF1EE] transition-colors cursor-pointer whitespace-nowrap"
               >
                 Explore Cassettes
               </button>
             </div>
           </div>
 
-          {/* Crisp Unboxed Obsidian Spec Strip */}
-          <div className="border-t border-white/10 bg-[#131416] px-6 sm:px-8 lg:px-10 py-5 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+          {/* Crisp Light Spec Strip */}
+          <div className="rounded-[24px] border border-[#E3E5E2] bg-[#FFFFFF] px-6 sm:px-8 py-5 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
             {(() => {
               const baseMetrics = computeHouseMetrics(
                 createInitialConfig('base', activeSpecSystem),
@@ -321,17 +300,17 @@ export function MonographHome({
                 },
                 {
                   value: formatMoney(baseMetrics.grandTotalJmd, siteSettings),
-                  label: `Base 9×7 (${baseMetrics.totalCassettes} pcs)`,
+                  label: `Residence 9×6 (${baseMetrics.totalCassettes} pcs)`,
                   sub: `${baseMetrics.footprintSqFt.toLocaleString()} sq ft · ${baseMetrics.materialsSummary.estimatedShopDays} shop days`,
                 },
               ];
             })().map((stat) => (
               <div key={stat.label} className="space-y-0.5">
-                <p className="font-mono text-base sm:text-lg font-semibold text-[#FFFFFF] tabular-nums">
+                <p className="font-mono text-base sm:text-lg font-semibold text-[#131314] tabular-nums">
                   {stat.value}
                 </p>
-                <p className="text-xs font-medium text-[#D9A77A]">{stat.label}</p>
-                <p className="text-[11px] text-[#9EA3A6]">{stat.sub}</p>
+                <p className="text-xs font-medium text-[#8F5B30]">{stat.label}</p>
+                <p className="text-[11px] text-[#5E6063]">{stat.sub}</p>
               </div>
             ))}
           </div>
@@ -496,9 +475,9 @@ export function MonographHome({
 
           <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              ['01', 'Starter Fence Run', 'Deploy 4–6 solid cassettes along a property line or terrace privacy screen.'],
-              ['02', 'Mini 20×20 Studio', 'Unbolt your fence modules and add glazed bays, door, clerestory, and zinc roof.'],
-              ['03', 'Base 9×7 Residence', 'Expand along the 50-inch grid—swap solid bays for cedar louvers or panoramic glass anytime.'],
+              ['01', '6-Bay Privacy Fence Kit', 'Deploy 6 solid cassettes (6 × SO) along a property line or terrace privacy screen.'],
+              ['02', 'Studio 4×3', 'Unbolt your fence modules and add glazed bays, door, clerestory, and zinc roof (36 pcs).'],
+              ['03', 'Residence 9×6', 'Expand along the 50-inch grid (96 pcs)—swap solid bays for cedar louvers or glass anytime.'],
               ['04', 'Unbolt & Relocate', 'Disassemble with a 19mm box wrench and two-person carry every piece to a new lot.'],
             ].map(([step, title, desc]) => (
               <div key={step} className="rounded-2xl bg-[#1E1F20] p-5 space-y-1.5">
@@ -576,10 +555,10 @@ export function MonographHome({
                 Project Archive &amp; Architectural Dossiers · {siteSettings.currencyCode} Ex-Yard
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#131314] leading-[1.08]">
-                Mini, Base, Front, Hall &amp; Repurpose Kits.
+                Residence 9×6, Estate 8×9, Pavilion 6×4, Studio 4×3, Veranda 5×0 &amp; Kits.
               </h2>
               <p className="text-xs sm:text-sm text-[#5E6063] leading-relaxed">
-                Filter complete structures or modular starter kits, inspect schematic elevations and sections, download a full dossier, or launch directly in 3D.
+                Filter complete structures or modular starter kits, inspect schematic elevations and sections, download a full dossier, or launch directly in Reality Studio.
               </p>
             </div>
 
@@ -591,10 +570,10 @@ export function MonographHome({
               >
                 {(
                   [
-                    ['all', 'All (6)'],
+                    ['all', `All (${PROJECT_DOSSIERS.length})`],
                     ['residence', 'Residences'],
                     ['pavilion', 'Pavilions'],
-                    ['repurpose', 'Repurpose Kits'],
+                    ['repurpose', 'Starter & Kits'],
                   ] as const
                 ).map(([cat, label]) => (
                   <button
@@ -620,7 +599,7 @@ export function MonographHome({
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Sliders className="w-3.5 h-3.5 text-[#D9A77A]" aria-hidden="true" />
-                3D Studio
+                Reality Studio
               </button>
             </div>
           </div>
@@ -630,7 +609,7 @@ export function MonographHome({
               const activeTab = getDrawingTab(dossier.id);
               const photo = HOUSE_MEDIA[dossier.photoKey];
               const listedPrice = getDossierPrice(dossier, siteSettings);
-              const bayCount = Math.min(9, Math.max(4, dossier.baysX));
+              const bayCount = Math.min(9, Math.max(1, dossier.baysX));
 
               return (
                 <article
@@ -651,7 +630,7 @@ export function MonographHome({
 
                       {activeTab === 'elevation' && (() => {
                         const isRepurpose = dossier.category === 'repurpose';
-                        const isDeckKit = dossier.id === 'jh-06-deck';
+                        const isDeckKit = dossier.id === 'jh-08-deck';
                         const frontBays = isRepurpose
                           ? isDeckKit
                             ? (['LV', 'LV', 'LV', 'LV'] as const)
@@ -869,7 +848,7 @@ export function MonographHome({
 
       {/* === 4. HILLSIDE PROGRESSION ALBUM === */}
       <section id="section-progression" className="scroll-mt-20 mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-12">
-        <ProgressionAlbum activeSpecSystem={activeSpecSystem} />
+        <ProgressionAlbum />
       </section>
 
       {/* === 5. MILL CRAFT, MONOGRAPH & CLIENT PORTAL SPLIT === */}
@@ -910,26 +889,14 @@ export function MonographHome({
             <div className="space-y-2.5 pt-2">
               <button
                 type="button"
-                onClick={onOpenBrief}
+                onClick={onOpenLibrary}
                 className="w-full flex items-center justify-between px-5 py-3.5 rounded-full bg-[#131314] hover:bg-[#282A2C] text-xs font-semibold text-[#F2F3F1] transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-[#D9A77A]" aria-hidden="true" />
-                  10-Picture Architect Guide &amp; Builder Brief
-                </span>
-                <ArrowRight className="w-4 h-4 text-white/80" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenLibrary}
-                className="w-full flex items-center justify-between px-5 py-3.5 rounded-full bg-[#EFF1EE] hover:bg-[#E3E5E2] text-xs font-semibold text-[#131314] transition-colors cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <Compass className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                  <Compass className="w-4 h-4 text-[#D9A77A]" aria-hidden="true" />
                   Read Monograph &amp; Founder Chronicle
                 </span>
-                <ArrowRight className="w-4 h-4 text-[#5E6063]" aria-hidden="true" />
+                <ArrowRight className="w-4 h-4 text-white/80" aria-hidden="true" />
               </button>
 
               <button

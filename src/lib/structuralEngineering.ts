@@ -430,7 +430,7 @@ export function generatePeCalcSheetText(
     'Reference Codes: ASCE 7-22 · Jamaica Building Code (JBC) · NDS 2024 ASD · ACI 318',
     '========================================================================',
     `Date Generated     : ${dateStr}`,
-    `Model / Footprint  : ${preset.name} (${metrics.baysX}×${metrics.baysZ || 1} bays · ${metrics.frontSpanFt} ft × ${metrics.depthSpanFt || 4.5} ft · ${metrics.footprintSqFt} sq ft)`,
+    `Model / Footprint  : ${preset.name} (${config.presetId === 'one-piece' ? '1 standalone cassette · 0 sq ft footprint' : `${metrics.baysX}×${metrics.baysZ} bays · ${metrics.frontSpanFt} ft × ${metrics.depthSpanFt} ft · ${metrics.footprintSqFt} sq ft`})`,
     `Structural System  : ${specLabel}`,
     `Foundation Type    : ${config.floorType}`,
     `Total Cassettes    : ${metrics.totalCassettes} (${metrics.wallBayCount} wall, ${metrics.upperCassetteCount} upper, ${metrics.roofCassetteCount} roof, ${metrics.floorCassetteCount} floor)`,

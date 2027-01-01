@@ -1,3 +1,4 @@
+import { ConfigState, PresetId } from './cassetteMath';
 import { CurrencyCode, FxRatesSnapshot } from './currency';
 import { CoordinatorMessage, FactoryStoreState, RequisitionOrder } from './factoryState';
 import { JamaicaMaterialItem } from './jamaicaMarketPricing';
@@ -6,6 +7,7 @@ import { SiteSettings } from './siteSettings';
 export type { CurrencyCode, FxRatesSnapshot };
 
 export type StaffRole = 'admin' | 'staff' | 'setup';
+export type UserRole = StaffRole | 'customer';
 
 export interface StaffUser {
   id: number;
@@ -14,6 +16,111 @@ export interface StaffUser {
   role: StaffRole;
   title: string;
   createdAt: string;
+}
+
+export interface CustomerUser {
+  id: number;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  title: string;
+  createdAt: string;
+}
+
+export interface SavedProjectMetrics {
+  baysX?: number;
+  baysZ?: number;
+  footprintWidthFt?: number;
+  footprintDepthFt?: number;
+  totalCassettes?: number;
+  lowerWallCount?: number;
+  upperWallCount?: number;
+  roofCount?: number;
+  grandTotalJmd?: number;
+  allowRotation?: boolean;
+}
+
+export interface SavedProject {
+  id: string;
+  userId: number;
+  name: string;
+  presetId: PresetId;
+  specSystem: 'locked-timber' | 'jackshill-live';
+  config: ConfigState;
+  metrics: SavedProjectMetrics;
+  status: string;
+  notes: string;
+  shareToken: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerOrderSummary {
+  id: string;
+  createdAt: string;
+  clientName: string;
+  email: string;
+  parish: string;
+  siteAddress: string;
+  mode: string;
+  summaryTitle: string;
+  cassetteCount: number;
+  totalJmd: number;
+  stage: string;
+  assemblyPct: number;
+  status: string;
+  batchBay: string | null;
+  batchStatus: string | null;
+  batchProgressPct: number | null;
+  messageCount: number;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  actorUserId: number | null;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  detailJson: string;
+  ipHash: string;
+  createdAt: string;
+}
+
+export interface SystemHealthDetails {
+  ok: boolean;
+  status: string;
+  dialect: 'sqlite' | 'postgres';
+  dbPingMs: number;
+  uptimeSec: number;
+  nodeVersion: string;
+  memoryMb: {
+    rss: number;
+    heapUsed: number;
+    heapTotal: number;
+  };
+  emailProviderConfigured: boolean;
+  counts: {
+    users: number;
+    projects: number;
+    orders: number;
+    batches: number;
+    materials: number;
+    auditLogs: number;
+    activeSessions: number;
+  };
+  timestamp: string;
+}
+
+export interface DatabaseBackupSnapshot {
+  schemaVersion: number;
+  exportedAt: string;
+  dialect: 'sqlite' | 'postgres';
+  tables: Record<string, Record<string, unknown>[]>;
+  rowCounts: Record<string, number>;
+  checksumSha256: string;
 }
 
 export interface AuthStatusResponse {
@@ -88,28 +195,38 @@ async function parseJson<T>(res: Response): Promise<T> {
 }
 
 function authHeaders(token: string | null): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'fetch',
+  };
   if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
+function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, {
+    credentials: 'same-origin',
+    ...init,
+  });
+}
+
 export const api = {
   async getConfig(): Promise<SiteConfigResponse> {
-    const res = await fetch('/api/config');
+    const res = await apiFetch('/api/config');
     return parseJson<SiteConfigResponse>(res);
   },
 
   async getFxRates(forceRefresh = false): Promise<FxRatesSnapshot> {
     const qs = forceRefresh ? '?refresh=1' : '';
-    const res = await fetch(`/api/fx-rates${qs}`);
+    const res = await apiFetch(`/api/fx-rates${qs}`);
     return parseJson<FxRatesSnapshot>(res);
   },
 
   async updateSiteSettings(
-    token: string,
+    token: string | null,
     settings: Partial<SiteSettings>,
   ): Promise<{ settings: SiteSettings }> {
-    const res = await fetch('/api/admin/settings', {
+    const res = await apiFetch('/api/admin/settings', {
       method: 'PUT',
       headers: authHeaders(token),
       body: JSON.stringify({ settings }),
@@ -118,14 +235,14 @@ export const api = {
   },
 
   async getAuthStatus(token: string | null): Promise<AuthStatusResponse> {
-    const res = await fetch('/api/auth/status', {
+    const res = await apiFetch('/api/auth/status', {
       headers: authHeaders(token),
     });
     return parseJson<AuthStatusResponse>(res);
   },
 
   async completeSetup(
-    setupToken: string,
+    setupToken: string | null,
     payload: {
       fullName: string;
       email: string;
@@ -134,7 +251,7 @@ export const api = {
       clearSampleData?: boolean;
     },
   ): Promise<{ token: string; user: StaffUser; settings: SiteSettings }> {
-    const res = await fetch('/api/auth/complete-setup', {
+    const res = await apiFetch('/api/auth/complete-setup', {
       method: 'POST',
       headers: authHeaders(setupToken),
       body: JSON.stringify(payload),
@@ -146,18 +263,18 @@ export const api = {
     email: string;
     password: string;
   }): Promise<{ token: string; user: StaffUser; requiresSetup?: boolean }> {
-    const res = await fetch('/api/auth/login', {
+    const res = await apiFetch('/api/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(null),
       body: JSON.stringify(payload),
     });
     return parseJson<{ token: string; user: StaffUser; requiresSetup?: boolean }>(res);
   },
 
   async forgotPassword(email: string): Promise<{ ok: boolean; message: string; devResetCode?: string }> {
-    const res = await fetch('/api/auth/forgot-password', {
+    const res = await apiFetch('/api/auth/forgot-password', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(null),
       body: JSON.stringify({ email }),
     });
     return parseJson<{ ok: boolean; message: string; devResetCode?: string }>(res);
@@ -168,20 +285,121 @@ export const api = {
     code: string;
     newPassword: string;
   }): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/auth/reset-password', {
+    const res = await apiFetch('/api/auth/reset-password', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(null),
       body: JSON.stringify(payload),
     });
     return parseJson<{ ok: boolean; message: string }>(res);
   },
 
   async logout(token: string | null): Promise<void> {
-    await fetch('/api/auth/logout', {
+    await apiFetch('/api/auth/logout', {
       method: 'POST',
       headers: authHeaders(token),
     });
   },
+
+  // ==================== CUSTOMER ACCOUNTS & SAVED PROJECTS ====================
+
+  async customerRegister(payload: {
+    fullName: string;
+    email: string;
+    password: string;
+  }): Promise<{ token: string; user: CustomerUser }> {
+    const res = await apiFetch('/api/customer/register', {
+      method: 'POST',
+      headers: authHeaders(null),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ token: string; user: CustomerUser }>(res);
+  },
+
+  async customerLogin(payload: {
+    email: string;
+    password: string;
+  }): Promise<{ token: string; user: CustomerUser }> {
+    const res = await apiFetch('/api/customer/login', {
+      method: 'POST',
+      headers: authHeaders(null),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ token: string; user: CustomerUser }>(res);
+  },
+
+  async customerMe(token: string | null): Promise<{ user: CustomerUser | null }> {
+    const res = await apiFetch('/api/customer/me', {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ user: CustomerUser | null }>(res);
+  },
+
+  async customerLogout(token: string | null): Promise<void> {
+    await apiFetch('/api/customer/logout', {
+      method: 'POST',
+      headers: authHeaders(token),
+    });
+  },
+
+  async listProjects(token: string | null): Promise<{ projects: SavedProject[] }> {
+    const res = await apiFetch('/api/projects', {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ projects: SavedProject[] }>(res);
+  },
+
+  async createProject(
+    token: string | null,
+    payload: { name: string; config: ConfigState; notes?: string; status?: string },
+  ): Promise<{ project: SavedProject }> {
+    const res = await apiFetch('/api/projects', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ project: SavedProject }>(res);
+  },
+
+  async updateProject(
+    token: string | null,
+    projectId: string,
+    payload: { name?: string; config?: ConfigState; notes?: string; status?: string },
+  ): Promise<{ project: SavedProject }> {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: 'PUT',
+      headers: authHeaders(token),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ project: SavedProject }>(res);
+  },
+
+  async duplicateProject(
+    token: string | null,
+    projectId: string,
+  ): Promise<{ project: SavedProject }> {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/duplicate`, {
+      method: 'POST',
+      headers: authHeaders(token),
+    });
+    return parseJson<{ project: SavedProject }>(res);
+  },
+
+  async deleteProject(token: string | null, projectId: string): Promise<{ ok: boolean; id: string }> {
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
+      headers: authHeaders(token),
+    });
+    return parseJson<{ ok: boolean; id: string }>(res);
+  },
+
+  async listCustomerOrders(token: string | null): Promise<{ orders: CustomerOrderSummary[] }> {
+    const res = await apiFetch('/api/customer/orders', {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ orders: CustomerOrderSummary[] }>(res);
+  },
+
+  // ==================== ORDERS & MESSAGING ====================
 
   async submitOrder(payload: {
     clientName: string;
@@ -193,20 +411,22 @@ export const api = {
     cassetteCount: number;
     totalJmd: number;
     notes: string;
+    config?: Record<string, unknown>;
+    cassetteQuantities?: Record<string, number>;
     siteAttachments?: { fileName: string; dataUrl: string }[];
-  }): Promise<{ orderId: string; batchId: string; attachmentsSaved?: number }> {
-    const res = await fetch('/api/orders', {
+  }): Promise<{ orderId: string; batchId: string; attachmentsSaved?: number; cassetteCount?: number; totalJmd?: number }> {
+    const res = await apiFetch('/api/orders', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(null),
       body: JSON.stringify(payload),
     });
-    return parseJson<{ orderId: string; batchId: string; attachmentsSaved?: number }>(res);
+    return parseJson<{ orderId: string; batchId: string; attachmentsSaved?: number; cassetteCount?: number; totalJmd?: number }>(res);
   },
 
   async lookupOrder(orderId: string, email: string): Promise<CustomerOrderLookupResponse> {
-    const res = await fetch('/api/orders/lookup', {
+    const res = await apiFetch('/api/orders/lookup', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(null),
       body: JSON.stringify({ orderId, email }),
     });
     return parseJson<CustomerOrderLookupResponse>(res);
@@ -217,7 +437,7 @@ export const api = {
     body: string,
     options: { token?: string | null; email?: string },
   ): Promise<CoordinatorMessage & { orderId: string }> {
-    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/messages`, {
+    const res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/messages`, {
       method: 'POST',
       headers: authHeaders(options.token ?? null),
       body: JSON.stringify({ body, email: options.email }),
@@ -225,16 +445,17 @@ export const api = {
     return parseJson<CoordinatorMessage & { orderId: string }>(res);
   },
 
-  // Staff & Admin protected endpoints
-  async getFactoryState(token: string): Promise<FactoryApiPayload> {
-    const res = await fetch('/api/staff/factory', {
+  // ==================== STAFF & ADMIN PROTECTED ENDPOINTS ====================
+
+  async getFactoryState(token: string | null): Promise<FactoryApiPayload> {
+    const res = await apiFetch('/api/staff/factory', {
       headers: authHeaders(token),
     });
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async toggleCnc(token: string): Promise<FactoryApiPayload> {
-    const res = await fetch('/api/staff/cnc/toggle', {
+  async toggleCnc(token: string | null): Promise<FactoryApiPayload> {
+    const res = await apiFetch('/api/staff/cnc/toggle', {
       method: 'POST',
       headers: authHeaders(token),
     });
@@ -242,10 +463,10 @@ export const api = {
   },
 
   async createBatch(
-    token: string,
+    token: string | null,
     payload: { title: string; clientName: string; parish: string; cassetteCount: number },
   ): Promise<FactoryApiPayload> {
-    const res = await fetch('/api/staff/batches', {
+    const res = await apiFetch('/api/staff/batches', {
       method: 'POST',
       headers: authHeaders(token),
       body: JSON.stringify(payload),
@@ -253,24 +474,24 @@ export const api = {
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async advanceBatch(token: string, batchId: string): Promise<FactoryApiPayload> {
-    const res = await fetch(`/api/staff/batches/${encodeURIComponent(batchId)}/advance`, {
+  async advanceBatch(token: string | null, batchId: string): Promise<FactoryApiPayload> {
+    const res = await apiFetch(`/api/staff/batches/${encodeURIComponent(batchId)}/advance`, {
       method: 'POST',
       headers: authHeaders(token),
     });
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async dispatchBatch(token: string, batchId: string): Promise<FactoryApiPayload> {
-    const res = await fetch(`/api/staff/batches/${encodeURIComponent(batchId)}/dispatch`, {
+  async dispatchBatch(token: string | null, batchId: string): Promise<FactoryApiPayload> {
+    const res = await apiFetch(`/api/staff/batches/${encodeURIComponent(batchId)}/dispatch`, {
       method: 'POST',
       headers: authHeaders(token),
     });
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async restockInventory(token: string, itemId: string, amount = 250): Promise<FactoryApiPayload> {
-    const res = await fetch(`/api/staff/inventory/${encodeURIComponent(itemId)}/restock`, {
+  async restockInventory(token: string | null, itemId: string, amount = 250): Promise<FactoryApiPayload> {
+    const res = await apiFetch(`/api/staff/inventory/${encodeURIComponent(itemId)}/restock`, {
       method: 'POST',
       headers: authHeaders(token),
       body: JSON.stringify({ amount }),
@@ -279,11 +500,11 @@ export const api = {
   },
 
   async updateOrder(
-    token: string,
+    token: string | null,
     orderId: string,
     patch: { status?: string; stage?: string; invoicePaidCount?: number; assemblyPct?: number },
   ): Promise<FactoryApiPayload> {
-    const res = await fetch(`/api/staff/orders/${encodeURIComponent(orderId)}`, {
+    const res = await apiFetch(`/api/staff/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
       headers: authHeaders(token),
       body: JSON.stringify(patch),
@@ -291,8 +512,8 @@ export const api = {
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async syncFactory(token: string): Promise<FactoryApiPayload> {
-    const res = await fetch('/api/staff/sync', {
+  async syncFactory(token: string | null): Promise<FactoryApiPayload> {
+    const res = await apiFetch('/api/staff/sync', {
       method: 'POST',
       headers: authHeaders(token),
     });
@@ -300,10 +521,10 @@ export const api = {
   },
 
   async createStaffMember(
-    token: string,
+    token: string | null,
     payload: { fullName: string; email: string; password: string; title: string; role: StaffRole },
   ): Promise<FactoryApiPayload> {
-    const res = await fetch('/api/admin/staff', {
+    const res = await apiFetch('/api/admin/staff', {
       method: 'POST',
       headers: authHeaders(token),
       body: JSON.stringify(payload),
@@ -311,8 +532,8 @@ export const api = {
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async deleteStaffMember(token: string, staffId: number): Promise<FactoryApiPayload> {
-    const res = await fetch(`/api/admin/staff/${staffId}`, {
+  async deleteStaffMember(token: string | null, staffId: number): Promise<FactoryApiPayload> {
+    const res = await apiFetch(`/api/admin/staff/${staffId}`, {
       method: 'DELETE',
       headers: authHeaders(token),
     });
@@ -320,10 +541,10 @@ export const api = {
   },
 
   async createMaterialCost(
-    token: string,
+    token: string | null,
     payload: Omit<JamaicaMaterialItem, 'id' | 'updatedAt'>,
   ): Promise<FactoryApiPayload> {
-    const res = await fetch('/api/admin/materials', {
+    const res = await apiFetch('/api/admin/materials', {
       method: 'POST',
       headers: authHeaders(token),
       body: JSON.stringify(payload),
@@ -332,11 +553,11 @@ export const api = {
   },
 
   async updateMaterialCost(
-    token: string,
+    token: string | null,
     materialId: string,
     patch: Partial<Omit<JamaicaMaterialItem, 'id' | 'sku' | 'updatedAt'>>,
   ): Promise<FactoryApiPayload> {
-    const res = await fetch(`/api/admin/materials/${encodeURIComponent(materialId)}`, {
+    const res = await apiFetch(`/api/admin/materials/${encodeURIComponent(materialId)}`, {
       method: 'PATCH',
       headers: authHeaders(token),
       body: JSON.stringify(patch),
@@ -344,19 +565,54 @@ export const api = {
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async deleteMaterialCost(token: string, materialId: string): Promise<FactoryApiPayload> {
-    const res = await fetch(`/api/admin/materials/${encodeURIComponent(materialId)}`, {
+  async deleteMaterialCost(token: string | null, materialId: string): Promise<FactoryApiPayload> {
+    const res = await apiFetch(`/api/admin/materials/${encodeURIComponent(materialId)}`, {
       method: 'DELETE',
       headers: authHeaders(token),
     });
     return parseJson<FactoryApiPayload>(res);
   },
 
-  async resetMaterialCosts(token: string): Promise<FactoryApiPayload> {
-    const res = await fetch('/api/admin/materials/reset', {
+  async resetMaterialCosts(token: string | null): Promise<FactoryApiPayload> {
+    const res = await apiFetch('/api/admin/materials/reset', {
       method: 'POST',
       headers: authHeaders(token),
     });
     return parseJson<FactoryApiPayload>(res);
+  },
+
+  // ==================== ADMIN HEALTH, AUDIT LOGS & BACKUP/RESTORE ====================
+
+  async getAuditLogs(token: string | null, limit = 100): Promise<{ logs: AuditLogEntry[] }> {
+    const res = await apiFetch(`/api/admin/audit-logs?limit=${limit}`, {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ logs: AuditLogEntry[] }>(res);
+  },
+
+  async getSystemHealth(token: string | null): Promise<SystemHealthDetails> {
+    const res = await apiFetch('/api/admin/health-details', {
+      headers: authHeaders(token),
+    });
+    return parseJson<SystemHealthDetails>(res);
+  },
+
+  async downloadBackup(token: string | null): Promise<DatabaseBackupSnapshot> {
+    const res = await apiFetch('/api/admin/backup', {
+      headers: authHeaders(token),
+    });
+    return parseJson<DatabaseBackupSnapshot>(res);
+  },
+
+  async restoreBackup(
+    token: string | null,
+    backup: DatabaseBackupSnapshot,
+  ): Promise<{ ok: boolean; restoredCounts: Record<string, number>; factory: FactoryApiPayload }> {
+    const res = await apiFetch('/api/admin/restore', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({ backup }),
+    });
+    return parseJson<{ ok: boolean; restoredCounts: Record<string, number>; factory: FactoryApiPayload }>(res);
   },
 };

@@ -1,7 +1,7 @@
 import { PIECE_CATALOGUE, PieceCode, PresetId } from './cassetteMath';
 import { CurrencyCode, SUPPORTED_CURRENCIES } from './currency';
 
-export type CustomerPage = 'overview' | 'catalogue' | 'builder' | 'brief' | 'library' | 'track';
+export type CustomerPage = 'overview' | 'dashboard' | 'catalogue' | 'builder' | 'library' | 'track';
 export type AppPortal = 'customer' | 'staff';
 
 export interface RouteState {
@@ -14,6 +14,7 @@ export interface NavItemDef {
   label: string;
   shortLabel: string;
   hash: string;
+  path: string;
   description: string;
   nextPage?: CustomerPage;
   nextLabel?: string;
@@ -25,7 +26,18 @@ export const PRIMARY_CUSTOMER_NAV: NavItemDef[] = [
     label: 'Overview',
     shortLabel: 'Overview',
     hash: '#overview',
+    path: '/',
     description: 'Architectural overview, material honesty, and project dossiers',
+    nextPage: 'dashboard',
+    nextLabel: 'Dashboard',
+  },
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    shortLabel: 'Projects',
+    hash: '#dashboard',
+    path: '/dashboard',
+    description: 'Customer account, SQL-saved house projects, and requisition history',
     nextPage: 'catalogue',
     nextLabel: 'Cassette Index',
   },
@@ -34,25 +46,18 @@ export const PRIMARY_CUSTOMER_NAV: NavItemDef[] = [
     label: 'Cassettes',
     shortLabel: 'Cassettes',
     hash: '#cassettes',
+    path: '/cassettes',
     description: 'Complete 8-module 50-inch timber cassette index and JMD requisition',
     nextPage: 'builder',
-    nextLabel: '3D Studio',
+    nextLabel: 'Reality Studio',
   },
   {
     id: 'builder',
-    label: '3D Studio',
-    shortLabel: '3D Studio',
+    label: 'Reality Studio',
+    shortLabel: 'Studio',
     hash: '#studio',
-    description: 'Interactive 3D orbital house configurator, live BOM, and DXF export',
-    nextPage: 'brief',
-    nextLabel: 'Design Brief',
-  },
-  {
-    id: 'brief',
-    label: 'Design Brief',
-    shortLabel: 'Brief',
-    hash: '#brief',
-    description: '10-picture architect visual guide, builder return directive, and 10 site examples',
+    path: '/studio',
+    description: 'Photographic multi-angle Street View explorer, live BOM, and CAD DXF export',
     nextPage: 'library',
     nextLabel: 'Journal',
   },
@@ -61,6 +66,7 @@ export const PRIMARY_CUSTOMER_NAV: NavItemDef[] = [
     label: 'Journal',
     shortLabel: 'Journal',
     hash: '#journal',
+    path: '/journal',
     description: 'Monograph chapters, joinery tolerance papers, and founder chronicle',
     nextPage: 'track',
     nextLabel: 'Track Order',
@@ -69,15 +75,16 @@ export const PRIMARY_CUSTOMER_NAV: NavItemDef[] = [
 
 export const ALL_PAGE_META: Record<CustomerPage, NavItemDef> = {
   overview: PRIMARY_CUSTOMER_NAV[0],
-  catalogue: PRIMARY_CUSTOMER_NAV[1],
-  builder: PRIMARY_CUSTOMER_NAV[2],
-  brief: PRIMARY_CUSTOMER_NAV[3],
+  dashboard: PRIMARY_CUSTOMER_NAV[1],
+  catalogue: PRIMARY_CUSTOMER_NAV[2],
+  builder: PRIMARY_CUSTOMER_NAV[3],
   library: PRIMARY_CUSTOMER_NAV[4],
   track: {
     id: 'track',
     label: 'Track Order',
     shortLabel: 'Track',
     hash: '#track',
+    path: '/track',
     description: 'Check live mill fabrication progress and message the yard desk',
     nextPage: 'overview',
     nextLabel: 'Overview',
@@ -88,15 +95,31 @@ const HASH_TO_ROUTE: Record<string, RouteState> = {
   '': { portal: 'customer', customerPage: 'overview' },
   '#': { portal: 'customer', customerPage: 'overview' },
   '#overview': { portal: 'customer', customerPage: 'overview' },
+  '#dashboard': { portal: 'customer', customerPage: 'dashboard' },
+  '#projects': { portal: 'customer', customerPage: 'dashboard' },
   '#cassettes': { portal: 'customer', customerPage: 'catalogue' },
   '#catalogue': { portal: 'customer', customerPage: 'catalogue' },
   '#studio': { portal: 'customer', customerPage: 'builder' },
   '#builder': { portal: 'customer', customerPage: 'builder' },
-  '#brief': { portal: 'customer', customerPage: 'brief' },
   '#journal': { portal: 'customer', customerPage: 'library' },
   '#library': { portal: 'customer', customerPage: 'library' },
   '#track': { portal: 'customer', customerPage: 'track' },
   '#staff': { portal: 'staff', customerPage: 'overview' },
+};
+
+const PATH_TO_ROUTE: Record<string, RouteState> = {
+  '/': { portal: 'customer', customerPage: 'overview' },
+  '/overview': { portal: 'customer', customerPage: 'overview' },
+  '/dashboard': { portal: 'customer', customerPage: 'dashboard' },
+  '/projects': { portal: 'customer', customerPage: 'dashboard' },
+  '/cassettes': { portal: 'customer', customerPage: 'catalogue' },
+  '/catalogue': { portal: 'customer', customerPage: 'catalogue' },
+  '/studio': { portal: 'customer', customerPage: 'builder' },
+  '/builder': { portal: 'customer', customerPage: 'builder' },
+  '/journal': { portal: 'customer', customerPage: 'library' },
+  '/library': { portal: 'customer', customerPage: 'library' },
+  '/track': { portal: 'customer', customerPage: 'track' },
+  '/staff': { portal: 'staff', customerPage: 'overview' },
 };
 
 export function parseHashToRoute(hash: string): RouteState {
@@ -104,14 +127,28 @@ export function parseHashToRoute(hash: string): RouteState {
   return HASH_TO_ROUTE[normalized] ?? { portal: 'customer', customerPage: 'overview' };
 }
 
+export function parseLocationToRoute(pathname: string, hash: string): RouteState {
+  const cleanHash = (hash || '').trim().toLowerCase().split('?')[0];
+  if (cleanHash && cleanHash !== '#' && HASH_TO_ROUTE[cleanHash]) {
+    return HASH_TO_ROUTE[cleanHash];
+  }
+  const cleanPath = (pathname || '/').trim().toLowerCase().replace(/\/+$/, '') || '/';
+  return PATH_TO_ROUTE[cleanPath] ?? { portal: 'customer', customerPage: 'overview' };
+}
+
 export function routeToHash(route: RouteState): string {
   if (route.portal === 'staff') return '#staff';
   return ALL_PAGE_META[route.customerPage]?.hash ?? '#overview';
 }
 
+export function routeToPath(route: RouteState): string {
+  if (route.portal === 'staff') return '/staff';
+  return ALL_PAGE_META[route.customerPage]?.path ?? '/';
+}
+
 export interface CommandPaletteAction {
   id: string;
-  group: 'Workspaces' | '3D Presets' | 'Cassette Hardware' | 'Currency' | 'Operations';
+  group: 'Workspaces' | 'Studio Presets' | 'Cassette Hardware' | 'Currency' | 'Operations';
   title: string;
   subtitle: string;
   keywords: string;
@@ -146,43 +183,51 @@ export function buildCommandPaletteActions(needsFirstRunSetup: boolean): Command
 
   const presets: CommandPaletteAction[] = [
     {
-      id: 'preset-mini',
-      group: '3D Presets',
-      title: 'Mini · 20×20 ft Pavilion',
-      subtitle: '5×5 bays · 20 lower cassettes · veranda starter residence',
-      keywords: 'mini 20x20 5x5 starter studio pavilion preset 3d',
-      target: { kind: 'preset', presetId: 'mini' },
-    },
-    {
-      id: 'preset-base',
-      group: '3D Presets',
-      title: 'Base · 40×30 ft Ridge Residence',
-      subtitle: '9×7 bays · flagship Kingston mountain pavilion',
-      keywords: 'base 40x30 9x7 flagship ridge residence preset 3d',
-      target: { kind: 'preset', presetId: 'base' },
+      id: 'preset-one-piece',
+      group: 'Studio Presets',
+      title: 'Module 1×0 · Standalone Cassette',
+      subtitle: '1×0 bay · 50×90×3.5 in · 1 cassette · 0 sq ft',
+      keywords: 'module 1x0 one piece standalone single cassette starter preset streetview',
+      target: { kind: 'preset', presetId: 'one-piece' },
     },
     {
       id: 'preset-front',
-      group: '3D Presets',
-      title: 'Front · Veranda Expansion Wall',
-      subtitle: '9-bay open terrace elevation kit',
-      keywords: 'front veranda terrace expansion bay wall preset 3d',
+      group: 'Studio Presets',
+      title: 'Veranda 5×0 · Linear Canopy',
+      subtitle: '5×0 bays · 20.8 × 4.2 ft canopy · 15 total cassettes',
+      keywords: 'veranda 5x0 front terrace expansion 5-bay canopy preset streetview',
       target: { kind: 'preset', presetId: 'front' },
     },
     {
+      id: 'preset-mini',
+      group: 'Studio Presets',
+      title: 'Studio 4×3 · Compact Cabin',
+      subtitle: '4×3 bays · 16.7 × 12.5 ft · 36 total cassettes · 208 sq ft',
+      keywords: 'studio 4x3 mini 16.7x12.5 starter cabin pavilion preset streetview',
+      target: { kind: 'preset', presetId: 'mini' },
+    },
+    {
       id: 'preset-hall',
-      group: '3D Presets',
-      title: 'Hall · 30×25 ft Gathering Studio',
-      subtitle: '7×4 bays · cross-ventilated open hall',
-      keywords: 'hall 30x25 7x4 studio gathering workshop preset 3d',
+      group: 'Studio Presets',
+      title: 'Pavilion 6×4 · Gathering Hall',
+      subtitle: '6×4 bays · 25.0 × 16.7 ft · 58 total cassettes · 417 sq ft',
+      keywords: 'pavilion 6x4 hall 25x16.7 gathering workshop preset streetview',
       target: { kind: 'preset', presetId: 'hall' },
     },
     {
+      id: 'preset-base',
+      group: 'Studio Presets',
+      title: 'Residence 9×6 · Flagship Home',
+      subtitle: '9×6 bays · 37.5 × 25.0 ft · 96 total cassettes · 938 sq ft',
+      keywords: 'residence 9x6 base 37.5x25 flagship home preset streetview',
+      target: { kind: 'preset', presetId: 'base' },
+    },
+    {
       id: 'preset-square-40',
-      group: '3D Presets',
-      title: 'Square 40′ × 40′ · Full Ridge Compound',
-      subtitle: '9×9 bays · symmetrical 40-ft hillside concrete curb residence',
-      keywords: 'square 40 9x9 compound residence large preset 3d',
+      group: 'Studio Presets',
+      title: 'Estate 8×9 · Large Residence',
+      subtitle: '8×9 bays · 33.3 × 37.5 ft · 108 total cassettes · 1,250 sq ft',
+      keywords: 'estate 8x9 square 33.3x37.5 compound residence large preset streetview',
       target: { kind: 'preset', presetId: 'square-40' },
     },
   ];

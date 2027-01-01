@@ -1,14 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
-  buildMasterPrompt,
   computeHouseMetrics,
   createInitialConfig,
   cycleWallBay,
   evaluateHillsideSite,
   formatJmd,
   generateFloorplanDxf,
+  getCompatiblePresetsForPiece,
   getInteriorPartitionSegments,
+  HOUSE_PRESETS,
+  isPresetRotationAllowed,
+  PIECE_CATALOGUE,
+  PieceCode,
+  PresetId,
   resizeHouseBays,
   validateBayResize,
   validateBaySwap,
@@ -25,18 +32,13 @@ import {
   generateProjectDossierText,
   PROJECT_DOSSIERS,
 } from './projectDossiers';
-import {
-  ARCHITECT_TEN_PLATES,
-  filterArchitectPlates,
-  filterWebsiteExamples,
-  generateBuilderReturnBriefText,
-  TEN_WEBSITE_EXAMPLES,
-} from './architectBrief';
 import { DEFAULT_SITE_SETTINGS } from './siteSettings';
 import {
   buildCommandPaletteActions,
   filterCommandActions,
   parseHashToRoute,
+  parseLocationToRoute,
+  PRIMARY_CUSTOMER_NAV,
   routeToHash,
 } from './navigationIndex';
 import {
@@ -49,28 +51,31 @@ import {
   restockInventoryItem,
 } from './factoryState';
 
-test('square-40 locked-timber computes 9x9 span, zero steel tubes, and 50/25/25 infill', () => {
+test('square-40 locked-timber computes 8x9 span, zero steel tubes, and 50/25/25 infill', () => {
   const cfg = createInitialConfig('square-40', 'locked-timber');
   const m = computeHouseMetrics(cfg);
 
-  assert.equal(m.baysX, 9);
+  assert.equal(m.baysX, 8);
   assert.equal(m.baysZ, 9);
-  assert.equal(m.frontSpanIn, 450);
-  assert.equal(m.frontSpanFt, 37.5);
+  assert.equal(m.frontSpanIn, 400);
+  assert.equal(m.frontSpanFt, 33.33);
   assert.equal(m.lowerHeightIn, 90);
   assert.equal(m.cornerTubeCount, 0);
-  assert.equal(m.wallBayCount, 36);
-  assert.equal(m.upperCassetteCount, 36);
+  assert.equal(m.wallBayCount, 34);
+  assert.equal(m.upperCassetteCount, 34);
+  assert.equal(m.roofCassetteCount, 40);
+  assert.equal(m.totalCassettes, 108);
 });
 
-test('jackshill-live base switches height to 98 in, includes 4 corner tubes, full 32 uppers, and true 36 roof cassettes', () => {
+test('jackshill-live base switches height to 98 in, includes 4 corner tubes, full 30 uppers, and true 36 roof cassettes', () => {
   const cfg = createInitialConfig('base', 'jackshill-live');
   const m = computeHouseMetrics(cfg);
 
   assert.equal(m.lowerHeightIn, 98);
   assert.equal(m.cornerTubeCount, 4);
-  assert.equal(m.upperCassetteCount, 32);
+  assert.equal(m.upperCassetteCount, 30);
   assert.equal(m.roofCassetteCount, 36);
+  assert.equal(m.totalCassettes, 96);
 });
 
 test('dynamic +1 / -1 bay resizing updates front/rear symmetrically and clamps limits', () => {
@@ -131,29 +136,18 @@ test('DXF CAD export produces valid AutoCAD ASCII sections with bay coordinates'
 });
 
 test('hillside engineering check flags steep slopes above 26 degrees for review', () => {
-  const gentle = evaluateHillsideSite(22, 'block-curb', 9, 7);
+  const gentle = evaluateHillsideSite(22, 'block-curb', 9, 6);
   assert.equal(gentle.slopeStatus, 'PASS');
   assert.equal(gentle.carryStatus, 'PASS');
 
-  const steep = evaluateHillsideSite(30, 'ply-cassettes', 9, 7);
+  const steep = evaluateHillsideSite(30, 'ply-cassettes', 9, 6);
   assert.equal(steep.slopeStatus, 'REVIEW');
   assert.equal(steep.carryStatus, 'REVIEW');
 });
 
-test('master prompt and JMD formatting reflect spec system', () => {
-  const locked = buildMasterPrompt({
-    shape: 'square',
-    dimensions: '40x40',
-    baysPerFacade: 9,
-    solidPct: 50,
-    louverPct: 25,
-    glazingPct: 25,
-    specSystem: 'locked-timber',
-    imageCount: 3,
-  });
-  assert.match(locked, /50" × 90"/);
-  assert.match(locked, /zero metal superstructure/);
+test('JMD currency formatting renders rounded comma-separated values', () => {
   assert.equal(formatJmd(2658660), 'J$2,658,660');
+  assert.equal(formatJmd(24355.4), 'J$24,355');
 });
 
 test('factory work order creation, batch stage progression, restock, dispatch, and exports', () => {
@@ -218,56 +212,120 @@ test('Vitra/USM modular rules block invalid spans and protect final ingress door
 
 test('OMA project dossiers filter by category and generate complete architectural dossier exports', () => {
   const repurpose = filterProjectDossiers('repurpose');
-  assert.equal(repurpose.length, 2);
+  assert.equal(repurpose.length, 3); // Module 1×0, 6-Bay Privacy Fence Kit, Veranda Deck Kit
   assert.equal(filterProjectDossiers('all').length, PROJECT_DOSSIERS.length);
+  assert.equal(PROJECT_DOSSIERS.length, 8);
 
   const baseDossier = PROJECT_DOSSIERS.find((d) => d.id === 'jh-01-base')!;
   const txt = generateProjectDossierText(baseDossier, DEFAULT_SITE_SETTINGS);
   assert.match(txt, /ARCHITECTURAL PROJECT DOSSIER/);
-  assert.match(txt, /DOSSIER 01 · BASE/);
+  assert.match(txt, /DOSSIER 01 · RESIDENCE 9×6/);
   assert.match(txt, /EXPLICIT EXCLUSIONS/);
+
+  // Every preset-backed dossier must match live computeHouseMetrics() 1:1
+  for (const dossier of PROJECT_DOSSIERS) {
+    if (dossier.priceKey === 'fence' || dossier.priceKey === 'deck') continue;
+    const m = computeHouseMetrics(createInitialConfig(dossier.priceKey, 'locked-timber'));
+    assert.equal(dossier.baysX, m.baysX, `${dossier.id} baysX`);
+    assert.equal(dossier.baysZ, m.baysZ, `${dossier.id} baysZ`);
+    assert.equal(dossier.wallPieces, m.wallBayCount, `${dossier.id} wallPieces`);
+    assert.equal(dossier.totalPieces, m.totalCassettes, `${dossier.id} totalPieces`);
+    assert.equal(dossier.specGrid.lowerCassettes, m.wallBayCount, `${dossier.id} lower`);
+    assert.equal(dossier.specGrid.upperCassettes, m.upperCassetteCount, `${dossier.id} upper`);
+    assert.equal(dossier.specGrid.roofOrDeckCassettes, m.roofCassetteCount, `${dossier.id} roof`);
+    assert.equal(dossier.specGrid.totalCassettes, m.totalCassettes, `${dossier.id} total`);
+  }
 });
 
-test('Architect brief ships 10 plates, 10 real website benchmarks, working filters, and formal return export', () => {
-  assert.equal(ARCHITECT_TEN_PLATES.length, 10);
-  assert.equal(TEN_WEBSITE_EXAMPLES.length, 10);
-  assert.equal(filterArchitectPlates('hardware').length, 5);
-  assert.equal(filterArchitectPlates('exterior').length, 3);
-  assert.equal(filterArchitectPlates('interior-mill').length, 2);
-  assert.equal(filterWebsiteExamples('modular-systems').length, 3);
+test('zero-residual content removal guard: internal remediation, QA gates, prompt studios, and sync scripts are 100% absent', () => {
+  const root = process.cwd();
 
-  for (const plate of ARCHITECT_TEN_PLATES) {
-    assert.ok(
-      plate.imageSrc.startsWith('/src/assets/images/') ||
-        plate.imageSrc === 'cad://twin-stile-joinery',
-    );
-    assert.ok(plate.nonNegotiableRule.length > 20);
-  }
-  for (const site of TEN_WEBSITE_EXAMPLES) {
-    assert.ok(site.url.startsWith('https://'));
-    assert.ok(site.jacksHillAdaptation.length > 20);
+  const deletedPaths = [
+    'src/components/ArchitectGuideWorkspace.tsx',
+    'src/lib/architectBrief.ts',
+    'public/assets/aistudio/KLASSE-BATCH-QUICKSTART_6dfaa381.txt',
+    'public/assets/aistudio/Klasse-main-completion-report_1ec25eca.md',
+    'public/assets/aistudio/PRODUCTION-SYNC-INSTRUCTIONS_624ff9fd.txt',
+    'public/assets/aistudio/START-KLASSE-PRODUCTION-SYNC_9a5b4968.bat',
+    'public/assets/aistudio/Sync-Klasse-Production__1__e17b58a6.ps1',
+    'public/assets/aistudio/Sync-Klasse-Production_fbd78f56.ps1',
+  ];
+  for (const rel of deletedPaths) {
+    assert.equal(fs.existsSync(path.join(root, rel)), false, `Removed artifact must not exist: ${rel}`);
   }
 
-  const briefTxt = generateBuilderReturnBriefText(DEFAULT_SITE_SETTINGS);
-  assert.match(briefTxt, /FORMAL BUILDER RETURN & ARCHITECT DESIGN BRIEF/);
-  assert.match(briefTxt, /GATE-01/);
-  assert.match(briefTxt, /PLATE 10 \/ 10/);
-  assert.match(briefTxt, /10\. Linear/);
+  // Removed /brief and #brief routes must safely resolve to Overview and never expose Design Brief
+  assert.deepEqual(parseHashToRoute('#brief'), { portal: 'customer', customerPage: 'overview' });
+  assert.deepEqual(parseLocationToRoute('/brief', ''), { portal: 'customer', customerPage: 'overview' });
+  assert.equal(PRIMARY_CUSTOMER_NAV.some((item) => /brief/i.test(item.label) || /brief/i.test(item.path)), false);
+  const paletteActions = buildCommandPaletteActions(true);
+  assert.equal(paletteActions.some((a) => /brief/i.test(a.title) || /brief/i.test(a.id)), false);
+
+  const forbiddenTerms = [
+    /10 Website Examples/i,
+    /Formal Return of Website Delivery/i,
+    /Quality Remediation & Strict Cassette Fidelity Directive/i,
+    /Interactive QA Sign-Off Gates/i,
+    /Website Remediation Brief/i,
+    /QA Rejection Criteria/i,
+    /Master Prompt Template Studio/i,
+    /Master Visualization Prompt Template/i,
+    /Structural Constraint Audit/i,
+    /jackshill_qa_gates_v2/i,
+    /jacks-hill-builder-return-and-architect-design-brief\.txt/i,
+    /ArchitectGuideWorkspace/,
+    /architectBrief/,
+  ];
+
+  function collectActiveFiles(dir: string, out: string[] = []): string[] {
+    if (!fs.existsSync(dir)) return out;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        collectActiveFiles(full, out);
+      } else if (
+        /\.(ts|tsx|js|mjs|css|html|json|txt|md|ps1|bat|svg)$/i.test(entry.name) &&
+        !entry.name.endsWith('.test.ts')
+      ) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  const scanTargets = [
+    ...collectActiveFiles(path.join(root, 'src')),
+    ...collectActiveFiles(path.join(root, 'server')),
+    ...collectActiveFiles(path.join(root, 'public')),
+    path.join(root, 'server.ts'),
+    path.join(root, 'index.html'),
+  ].filter((p) => fs.existsSync(p));
+
+  const hits: string[] = [];
+  for (const filePath of scanTargets) {
+    const content = fs.readFileSync(filePath, 'utf8');
+    for (const pat of forbiddenTerms) {
+      if (pat.test(content)) {
+        hits.push(`${path.relative(root, filePath)} matched ${pat}`);
+      }
+    }
+  }
+  assert.deepEqual(hits, [], `Forbidden internal/remediation content detected:\n${hits.join('\n')}`);
 });
 
 test('Navigation hash routing and ⌘K quick-jump command palette filter accurately', () => {
   assert.deepEqual(parseHashToRoute('#studio'), { portal: 'customer', customerPage: 'builder' });
   assert.deepEqual(parseHashToRoute('#cassettes'), { portal: 'customer', customerPage: 'catalogue' });
-  assert.deepEqual(parseHashToRoute('#brief'), { portal: 'customer', customerPage: 'brief' });
+  assert.deepEqual(parseHashToRoute('#brief'), { portal: 'customer', customerPage: 'overview' });
   assert.deepEqual(parseHashToRoute('#staff'), { portal: 'staff', customerPage: 'overview' });
   assert.equal(routeToHash({ portal: 'customer', customerPage: 'builder' }), '#studio');
   assert.equal(routeToHash({ portal: 'staff', customerPage: 'overview' }), '#staff');
 
   const actions = buildCommandPaletteActions(true);
-  assert.ok(actions.length >= 18);
+  assert.ok(actions.length >= 17);
   const glMatches = filterCommandActions(actions, 'GL');
   assert.ok(glMatches.some((a) => a.id === 'cassette-GL'));
-  const baseMatches = filterCommandActions(actions, '40x30 base');
+  const baseMatches = filterCommandActions(actions, '9x6 base');
   assert.ok(baseMatches.some((a) => a.id === 'preset-base'));
 });
 
@@ -335,21 +393,21 @@ test('ground-up math parity: roof rows, exact inches, 10ft gutter sticks, and up
 
   assert.equal(ROOF_PITCH_SLOPE, 0.02);
 
-  // Base 9x7 Locked Timber: 4 roof rows (36 RF), exact 1,094 sq ft, 4x10ft gutter = 40ft covering 37.5ft
+  // Base 9x6 Locked Timber: 4 roof rows (36 RF), exact 938 sq ft, 4x10ft gutter = 40ft covering 37.5ft
   const baseCfg = createInitialConfig('base', 'locked-timber');
   const baseMetrics = computeHouseMetrics(baseCfg);
   assert.equal(computeRoofRows(baseMetrics.depthSpanIn, baseMetrics.lowerHeightIn), 4);
   assert.equal(baseMetrics.roofCassetteCount, 9 * 4);
-  assert.equal(baseMetrics.footprintSqFt, Math.round((450 * 350) / 144));
+  assert.equal(baseMetrics.footprintSqFt, Math.round((450 * 300) / 144));
   const baseGutter = baseMetrics.bomItems.find((b) => b.label.includes('gutter'));
   assert.ok(baseGutter?.label.includes('(4×10 ft)'));
 
-  // Square 40x40 9x9 Locked Timber: MUST be 5 roof rows (45 RF), not 6 (54 RF)
+  // Square 40x40 8x9 Locked Timber: MUST be 5 roof rows (40 RF), exact 1,250 sq ft
   const sqCfg = createInitialConfig('square-40', 'locked-timber');
   const sqMetrics = computeHouseMetrics(sqCfg);
   assert.equal(computeRoofRows(sqMetrics.depthSpanIn, sqMetrics.lowerHeightIn), 5);
-  assert.equal(sqMetrics.roofCassetteCount, 9 * 5);
-  assert.equal(sqMetrics.footprintSqFt, Math.round((450 * 450) / 144));
+  assert.equal(sqMetrics.roofCassetteCount, 8 * 5);
+  assert.equal(sqMetrics.footprintSqFt, Math.round((400 * 450) / 144));
 
   // Upper bay swap exact counting: flipping 2 front UG uppers to US lowers glazedOpenings by 2 and raises plywood
   const swappedUppers = {
@@ -378,6 +436,76 @@ test('ground-up math parity: roof rows, exact inches, 10ft gutter sticks, and up
   const houseLeftEdgeX = -(450 * 0.0254) / 2;
   const garageRightEdgeX = gLayout.centerX + gLayout.widthM / 2;
   assert.ok(Math.abs(houseLeftEdgeX - garageRightEdgeX - DETACHED_GARAGE_GAP_M) < 0.0001);
+});
+
+test('non-negotiable preset matrix enforces exact names, counts, zero footprint on Module 1×0, and canonical pricing', () => {
+  const expected = [
+    { id: 'one-piece', name: 'Module 1×0', baysX: 1, baysZ: 0, depthSpanIn: 0, wall: 1, upper: 0, roof: 0, floor: 0, total: 1, sqFt: 0, totalJmd: 24355 },
+    { id: 'front', name: 'Veranda 5×0', baysX: 5, baysZ: 0, depthSpanIn: 50, wall: 5, upper: 5, roof: 5, floor: 0, total: 15, sqFt: 87, totalJmd: 407932 },
+    { id: 'mini', name: 'Studio 4×3', baysX: 4, baysZ: 3, depthSpanIn: 150, wall: 14, upper: 14, roof: 8, floor: 0, total: 36, sqFt: 208, totalJmd: 828743 },
+    { id: 'hall', name: 'Pavilion 6×4', baysX: 6, baysZ: 4, depthSpanIn: 200, wall: 20, upper: 20, roof: 18, floor: 0, total: 58, sqFt: 417, totalJmd: 1306119 },
+    { id: 'base', name: 'Residence 9×6', baysX: 9, baysZ: 6, depthSpanIn: 300, wall: 30, upper: 30, roof: 36, floor: 0, total: 96, sqFt: 938, totalJmd: 2125003 },
+    { id: 'square-40', name: 'Estate 8×9', baysX: 8, baysZ: 9, depthSpanIn: 450, wall: 34, upper: 34, roof: 40, floor: 0, total: 108, sqFt: 1250, totalJmd: 2425230 },
+  ] as const;
+
+  for (const spec of expected) {
+    assert.equal(HOUSE_PRESETS[spec.id].name, spec.name, `${spec.id} official unified name`);
+    const m = computeHouseMetrics(createInitialConfig(spec.id, 'locked-timber'));
+    assert.equal(m.baysX, spec.baysX, `${spec.id} baysX`);
+    assert.equal(m.baysZ, spec.baysZ, `${spec.id} baysZ`);
+    assert.equal(m.depthSpanIn, spec.depthSpanIn, `${spec.id} depthSpanIn`);
+    assert.equal(m.wallBayCount, spec.wall, `${spec.id} wallBayCount`);
+    assert.equal(m.upperCassetteCount, spec.upper, `${spec.id} upperCassetteCount`);
+    assert.equal(m.roofCassetteCount, spec.roof, `${spec.id} roofCassetteCount`);
+    assert.equal(m.floorCassetteCount, spec.floor, `${spec.id} floorCassetteCount`);
+    assert.equal(m.totalCassettes, spec.total, `${spec.id} totalCassettes`);
+    assert.equal(m.footprintSqFt, spec.sqFt, `${spec.id} footprintSqFt`);
+    assert.equal(m.grandTotalJmd, spec.totalJmd, `${spec.id} grandTotalJmd`);
+  }
+});
+
+test('DXF exports match canonical preset dimensions and resized configs round-trip through share links', () => {
+  // One Piece DXF declares standalone 50x90x3.5 in with 0 sq ft footprint
+  const oneCfg = createInitialConfig('one-piece', 'locked-timber');
+  const oneDxf = generateFloorplanDxf(oneCfg, computeHouseMetrics(oneCfg));
+  assert.match(oneDxf, /STANDALONE PANEL \(50 IN W x 90 IN H x 3\.5 IN D/);
+  assert.match(oneDxf, /0 SQ FT BUILDING FOOTPRINT/);
+
+  // Hall 6x4 (300x200 in) & 40x40 8x9 (400x450 in) DXF exact coordinates
+  const hallCfg = createInitialConfig('hall', 'locked-timber');
+  const hallDxf = generateFloorplanDxf(hallCfg, computeHouseMetrics(hallCfg));
+  assert.match(hallDxf, /6x4 BAYS \(300x200 IN\)/);
+
+  const sqCfg = createInitialConfig('square-40', 'locked-timber');
+  const sqDxf = generateFloorplanDxf(sqCfg, computeHouseMetrics(sqCfg));
+  assert.match(sqDxf, /8x9 BAYS \(400x450 IN\)/);
+
+  // Resized Base (10x7) round-trips through shareable URL with exact walls & totals
+  const baseCfg = createInitialConfig('base', 'locked-timber');
+  const resized = { ...baseCfg, walls: resizeHouseBays(baseCfg.walls, 1, 1) };
+  const resizedMetrics = computeHouseMetrics(resized);
+  const decoded = decodeConfigFromShareParam(encodeConfigToShareParam(resized));
+  assert.ok(decoded);
+  assert.equal(decoded.walls.front.length, 10);
+  assert.equal(decoded.walls.right.length, 7);
+  assert.equal(computeHouseMetrics(decoded).grandTotalJmd, resizedMetrics.grandTotalJmd);
+});
+
+test('all 6 canonical presets including Mini (4x3) enable full multi-angle rotation', () => {
+  const allPresets: PresetId[] = ['base', 'hall', 'square-40', 'mini', 'front', 'one-piece'];
+  for (const presetId of allPresets) {
+    assert.equal(isPresetRotationAllowed(presetId), true, `${presetId} should allow rotation`);
+    assert.equal(HOUSE_PRESETS[presetId].allowRotation, true);
+  }
+
+  // Every cassette module in the 8-piece catalogue has compatible canonical presets
+  const codes = Object.keys(PIECE_CATALOGUE) as PieceCode[];
+  assert.equal(codes.length, 8);
+  for (const code of codes) {
+    const compat = getCompatiblePresetsForPiece(code);
+    assert.ok(compat.length > 0, `Piece ${code} should list compatible presets`);
+    assert.ok(compat.includes('base'), `Piece ${code} should be compatible with Base`);
+  }
 });
 
 

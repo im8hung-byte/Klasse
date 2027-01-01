@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import {
+  acquireAdvisoryLock,
   autoProvisionFromEnv,
   burnOneTimeSetupCredential,
   ensureOneTimeSetupCredential,
@@ -13,7 +14,11 @@ import {
   initDatabaseSchema,
   saveSiteSettings,
   SqlAdapter,
+  writeAuditLog,
 } from './server/db.ts';
+import { logger, requestTelemetryMiddleware } from './server/logger.ts';
+import { createProjectsRouter } from './server/routes/projectsRouter.ts';
+import { createAdminOpsRouter } from './server/routes/adminOpsRouter.ts';
 import {
   generateSessionToken,
   hashPassword,
@@ -29,7 +34,18 @@ import {
   sendTransactionalEmail,
   validateSiteAttachments,
 } from './server/mailer.ts';
-import { SiteSettings } from './src/lib/siteSettings.ts';
+import { checkDbRateLimit } from './server/rateLimit.ts';
+import { getEffectivePiecePrice, SiteSettings } from './src/lib/siteSettings.ts';
+import {
+  computeHouseMetrics,
+  ConfigState,
+  createInitialConfig,
+  HOUSE_PRESETS,
+  InteriorPartitionLayout,
+  PieceCode,
+  PresetId,
+  WallBayType,
+} from './src/lib/cassetteMath.ts';
 import {
   FxRatesSnapshot,
   getReferenceFxSnapshot,
@@ -38,7 +54,9 @@ import {
 import {
   DEFAULT_JAMAICA_MATERIALS,
   MATERIAL_CATEGORIES,
+  MATERIAL_PRICE_SOURCES,
   MaterialCategory,
+  MaterialPriceSource,
 } from './src/lib/jamaicaMarketPricing.ts';
 
 interface AuthedRequest extends Request {
@@ -61,7 +79,15 @@ export async function createApp(customSqlitePath?: string) {
   let localPreviewSetupCode: string | null =
     isLocalDevPreview && oneTimeSetupBoot.available ? oneTimeSetupBoot.generatedCode : null;
 
-  if (oneTimeSetupBoot.available && oneTimeSetupBoot.generatedCode && process.env.NODE_ENV !== 'test') {
+  const shouldLogSetupCode =
+    process.env.NODE_ENV !== 'production' || process.env.LOG_ONE_TIME_SETUP_CODE === 'true';
+
+  if (
+    oneTimeSetupBoot.available &&
+    oneTimeSetupBoot.generatedCode &&
+    process.env.NODE_ENV !== 'test' &&
+    shouldLogSetupCode
+  ) {
     console.log(
       `\n========================================================================\n` +
         `[FIRST-RUN ONE-TIME SETUP LOGIN]\n` +
@@ -76,47 +102,57 @@ export async function createApp(customSqlitePath?: string) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(requestTelemetryMiddleware);
 
   // Iframe-safe baseline HTTP security headers (do not set X-Frame-Options: DENY; preview runs in an iframe)
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader(
+        'Content-Security-Policy',
+        [
+          "default-src 'self'",
+          "script-src 'self'",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' data: https://fonts.gstatic.com",
+          "img-src 'self' data: blob: https:",
+          "connect-src 'self'",
+          "object-src 'none'",
+          "base-uri 'self'",
+        ].join('; '),
+      );
+    }
     next();
   });
 
-  // Zero-dependency per-IP sliding-window rate limiter for auth & public write endpoints
+  // DB-backed fixed-window rate limiter (SHA-256 hashed client key; safe across restarts & replicas)
   function createRateLimiter(bucket: string, maxRequests: number, windowMs: number) {
-    const hits = new Map<string, number[]>();
-    return (req: Request, res: Response, next: NextFunction) => {
-      if (process.env.NODE_ENV === 'test') {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      if (process.env.NODE_ENV === 'test' && process.env.ENFORCE_RATE_LIMIT_IN_TEST !== 'true') {
         next();
         return;
       }
-      const now = Date.now();
-      const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
-      const key = `${bucket}:${ip}`;
-      const cutoff = now - windowMs;
-      const recent = (hits.get(key) ?? []).filter((t) => t > cutoff);
-      if (recent.length >= maxRequests) {
-        const retrySec = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000));
-        res.setHeader('Retry-After', String(retrySec));
-        res.status(429).json({
-          error: `Too many requests. Please wait ${retrySec}s and try again.`,
+      try {
+        const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+        const result = await checkDbRateLimit(db, {
+          bucket,
+          clientKey: ip,
+          maxRequests,
+          windowMs,
         });
-        return;
-      }
-      recent.push(now);
-      hits.set(key, recent);
-      // Opportunistic pruning to keep memory bounded on basic-256mb instances
-      if (hits.size > 2000) {
-        for (const [k, stamps] of hits.entries()) {
-          if (stamps.length === 0 || stamps[stamps.length - 1] <= cutoff) {
-            hits.delete(k);
-          }
+        if (!result.allowed) {
+          res.setHeader('Retry-After', String(result.retryAfterSec));
+          res.status(429).json({
+            error: `Too many requests. Please wait ${result.retryAfterSec}s and try again.`,
+          });
+          return;
         }
+        next();
+      } catch {
+        next();
       }
-      next();
     };
   }
 
@@ -127,17 +163,136 @@ export async function createApp(customSqlitePath?: string) {
   const orderLookupRateLimit = createRateLimiter('order-lookup', 30, 15 * 60 * 1000);
   const messageRateLimit = createRateLimiter('order-msg', 30, 15 * 60 * 1000);
 
+  const makeOpaqueId = (prefix: string, bytes = 4) =>
+    `${prefix}-${crypto.randomBytes(bytes).toString('hex').toUpperCase()}`;
+
+  const VALID_WALL_BAYS = new Set<WallBayType>(['SO', 'GL', 'LV', 'DR', 'SV']);
+  const VALID_PIECE_CODES = new Set<PieceCode>(['SO', 'GL', 'LV', 'DR', 'SV', 'UP', 'FL', 'RF']);
+  const VALID_INTERIORS = new Set<InteriorPartitionLayout>([
+    'open',
+    'studio-wetcore',
+    'two-bedroom',
+    'architect-office',
+  ]);
+
+  function normalizeWallRun(input: unknown, fallback: WallBayType[]): WallBayType[] {
+    if (!Array.isArray(input)) return [...fallback];
+    return input
+      .slice(0, 20)
+      .filter((v): v is WallBayType => typeof v === 'string' && VALID_WALL_BAYS.has(v as WallBayType));
+  }
+
   app.use(express.json({ limit: '6mb' }));
 
   const envAdminPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
   const envAdminEmail = normalizeEmail(process.env.ADMIN_EMAIL?.trim() || 'admin@modularstudio.example');
 
-  async function resolveSession(req: Request): Promise<SafeUser | null> {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) return null;
-    const rawToken = header.slice(7).trim();
-    if (!rawToken || rawToken.length < 16) return null;
+  const STAFF_COOKIE_NAME = 'mcs_session';
+  const CUSTOMER_COOKIE_NAME = 'mcs_customer_session';
 
+  function getClientIp(req: Request): string {
+    return (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+  }
+
+  function parseCookies(req: Request): Record<string, string> {
+    const raw = req.headers.cookie;
+    if (!raw) return {};
+    const out: Record<string, string> = {};
+    for (const part of raw.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const key = part.slice(0, idx).trim();
+      const val = part.slice(idx + 1).trim();
+      if (key) {
+        try {
+          out[key] = decodeURIComponent(val);
+        } catch {
+          out[key] = val;
+        }
+      }
+    }
+    return out;
+  }
+
+  // CSRF defense-in-depth for cookie-authenticated mutating API requests:
+  // Because cross-site iframe previews require SameSite=None cookies over HTTPS,
+  // any state-changing /api/* request authenticating via session cookie (without an explicit
+  // Authorization: Bearer header) must carry either a custom X-Requested-With header or a
+  // same-host Origin header.
+  const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+  app.use('/api', (req, res, next) => {
+    if (!MUTATING_METHODS.has(req.method.toUpperCase())) {
+      next();
+      return;
+    }
+    const authHeader = String(req.headers.authorization ?? '').trim();
+    if (authHeader.toLowerCase().startsWith('bearer ')) {
+      next();
+      return;
+    }
+    const cookies = parseCookies(req);
+    const hasSessionCookie = Boolean(cookies[STAFF_COOKIE_NAME] || cookies[CUSTOMER_COOKIE_NAME]);
+    if (!hasSessionCookie) {
+      next();
+      return;
+    }
+    const requestedWith = String(req.headers['x-requested-with'] ?? '').trim();
+    if (requestedWith.length > 0) {
+      next();
+      return;
+    }
+    const originHeader = String(req.headers.origin ?? '').trim();
+    const expectedHost = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (originHeader && expectedHost) {
+      try {
+        const parsedOrigin = new URL(originHeader);
+        if (parsedOrigin.host.toLowerCase() === expectedHost) {
+          next();
+          return;
+        }
+      } catch {
+        // Invalid Origin header falls through to 403
+      }
+    }
+    res.status(403).json({ error: 'Cross-site request rejected.' });
+  });
+
+  function isHttpsRequest(req: Request): boolean {
+    const xfProto = String(req.headers['x-forwarded-proto'] ?? '').toLowerCase();
+    return req.secure || xfProto.includes('https');
+  }
+
+  function setSessionCookie(
+    req: Request,
+    res: Response,
+    cookieName: string,
+    token: string,
+    maxAgeSec: number,
+  ): void {
+    const secureAttrs = isHttpsRequest(req)
+      ? '; Secure; SameSite=None; Partitioned'
+      : '; SameSite=Lax';
+    res.append(
+      'Set-Cookie',
+      `${cookieName}=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${maxAgeSec}${secureAttrs}`,
+    );
+  }
+
+  function clearSessionCookie(req: Request, res: Response, cookieName: string): void {
+    const secureAttrs = isHttpsRequest(req)
+      ? '; Secure; SameSite=None; Partitioned'
+      : '; SameSite=Lax';
+    res.append(
+      'Set-Cookie',
+      `${cookieName}=; HttpOnly; Path=/; Max-Age=0${secureAttrs}`,
+    );
+  }
+
+  async function lookupSessionByRawToken(rawToken: string): Promise<SafeUser | null> {
+    if (!rawToken || rawToken.length < 16) return null;
     const tokenHash = hashSessionToken(rawToken);
     const row = await db.get<{
       user_id: number;
@@ -167,9 +322,41 @@ export async function createApp(customSqlitePath?: string) {
     };
   }
 
+  async function resolveSession(
+    req: Request,
+    scope: 'staff' | 'customer' | 'any' = 'staff',
+  ): Promise<SafeUser | null> {
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ')) {
+      const rawToken = header.slice(7).trim();
+      const bearerUser = await lookupSessionByRawToken(rawToken);
+      if (bearerUser) return bearerUser;
+    }
+
+    const cookies = parseCookies(req);
+    if (scope === 'staff') {
+      return cookies[STAFF_COOKIE_NAME]
+        ? lookupSessionByRawToken(cookies[STAFF_COOKIE_NAME])
+        : null;
+    }
+    if (scope === 'customer') {
+      return cookies[CUSTOMER_COOKIE_NAME]
+        ? lookupSessionByRawToken(cookies[CUSTOMER_COOKIE_NAME])
+        : null;
+    }
+    if (cookies[STAFF_COOKIE_NAME]) {
+      const staffUser = await lookupSessionByRawToken(cookies[STAFF_COOKIE_NAME]);
+      if (staffUser) return staffUser;
+    }
+    if (cookies[CUSTOMER_COOKIE_NAME]) {
+      return lookupSessionByRawToken(cookies[CUSTOMER_COOKIE_NAME]);
+    }
+    return null;
+  }
+
   async function requireStaff(req: AuthedRequest, res: Response, next: NextFunction) {
     try {
-      const user = await resolveSession(req);
+      const user = await resolveSession(req, 'staff');
       if (!user || (user.role !== 'admin' && user.role !== 'staff')) {
         res.status(401).json({ error: 'Staff authentication required.' });
         return;
@@ -183,7 +370,7 @@ export async function createApp(customSqlitePath?: string) {
 
   async function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
     try {
-      const user = await resolveSession(req);
+      const user = await resolveSession(req, 'staff');
       if (!user || user.role !== 'admin') {
         res.status(403).json({ error: 'Administrator privileges required.' });
         return;
@@ -197,7 +384,7 @@ export async function createApp(customSqlitePath?: string) {
 
   async function requireSetupSession(req: AuthedRequest, res: Response, next: NextFunction) {
     try {
-      const user = await resolveSession(req);
+      const user = await resolveSession(req, 'staff');
       if (!user || user.role !== 'setup') {
         res.status(401).json({
           error: 'Sign in with the one-time setup login first to configure this deployment.',
@@ -208,6 +395,20 @@ export async function createApp(customSqlitePath?: string) {
       next();
     } catch {
       res.status(500).json({ error: 'Setup session verification failed.' });
+    }
+  }
+
+  async function requireCustomer(req: AuthedRequest, res: Response, next: NextFunction) {
+    try {
+      const user = await resolveSession(req, 'customer');
+      if (!user || user.role === 'setup' || user.id <= 0) {
+        res.status(401).json({ error: 'Please sign in to access your saved projects and dashboard.' });
+        return;
+      }
+      req.authUser = user;
+      next();
+    } catch {
+      res.status(500).json({ error: 'Customer authentication verification failed.' });
     }
   }
 
@@ -233,6 +434,80 @@ export async function createApp(customSqlitePath?: string) {
     return token;
   }
 
+  function normalizeHouseConfigPayload(rawCfg: Record<string, unknown>): {
+    config?: ConfigState;
+    error?: string;
+  } {
+    const presetIdRaw = String(rawCfg.presetId ?? '');
+    if (!(presetIdRaw in HOUSE_PRESETS)) {
+      return { error: 'Invalid house preset configuration.' };
+    }
+    const presetId = presetIdRaw as PresetId;
+    const baseCfg = createInitialConfig(presetId);
+    const rawWalls = (rawCfg.walls ?? {}) as Record<string, unknown>;
+    const rawAllow = (rawCfg.allowances ?? {}) as Record<string, unknown>;
+
+    if (presetId === 'one-piece') {
+      const rightLen = Array.isArray(rawWalls.right) ? rawWalls.right.length : 0;
+      const leftLen = Array.isArray(rawWalls.left) ? rawWalls.left.length : 0;
+      const rearLen = Array.isArray(rawWalls.rear) ? rawWalls.rear.length : 0;
+      const frontLen = Array.isArray(rawWalls.front) ? rawWalls.front.length : 1;
+      const hasIncompatibleFlag =
+        rawCfg.upperRow === true ||
+        rawCfg.roofOn === true ||
+        (typeof rawCfg.interiorLayout === 'string' && rawCfg.interiorLayout !== 'open') ||
+        Number(rawCfg.baysZ ?? 0) > 0 ||
+        rightLen > 0 ||
+        leftLen > 0 ||
+        rearLen > 0 ||
+        frontLen !== 1;
+      if (hasIncompatibleFlag) {
+        return {
+          error:
+            'Module 1×0 is a standalone single cassette and cannot include depth, return walls, upper row, roof, or interior partitions.',
+        };
+      }
+    }
+
+    const specSystem =
+      rawCfg.specSystem === 'jackshill-live' ? 'jackshill-live' : 'locked-timber';
+    const normalizedConfig: ConfigState = {
+      ...baseCfg,
+      presetId,
+      specSystem,
+      floorType:
+        rawCfg.floorType === 'slab' || rawCfg.floorType === 'ply-cassettes'
+          ? rawCfg.floorType
+          : 'block-curb',
+      upperRow: presetId === 'one-piece' ? false : Boolean(rawCfg.upperRow ?? baseCfg.upperRow),
+      roofOn: presetId === 'one-piece' ? false : Boolean(rawCfg.roofOn ?? baseCfg.roofOn),
+      interiorLayout:
+        presetId === 'one-piece'
+          ? 'open'
+          : VALID_INTERIORS.has(rawCfg.interiorLayout as InteriorPartitionLayout)
+            ? (rawCfg.interiorLayout as InteriorPartitionLayout)
+            : 'open',
+      walls: {
+        front: normalizeWallRun(rawWalls.front, baseCfg.walls.front),
+        right: presetId === 'one-piece' ? [] : normalizeWallRun(rawWalls.right, baseCfg.walls.right),
+        rear: presetId === 'one-piece' ? [] : normalizeWallRun(rawWalls.rear, baseCfg.walls.rear),
+        left: presetId === 'one-piece' ? [] : normalizeWallRun(rawWalls.left, baseCfg.walls.left),
+      },
+      allowances: {
+        includeFoundation:
+          presetId === 'one-piece' ? false : Boolean(rawAllow.includeFoundation ?? false),
+        includeHaulage: Boolean(rawAllow.includeHaulage ?? false),
+        includeFastenersAndSealants: Boolean(rawAllow.includeFastenersAndSealants ?? false),
+        includeGctTax: Boolean(rawAllow.includeGctTax ?? false),
+      },
+    };
+
+    if (normalizedConfig.walls.front.length < 1) {
+      return { error: 'At least one front bay is required.' };
+    }
+    return { config: normalizedConfig };
+  }
+
   async function buildFactoryStatePayload() {
     const [settingsRows, orderRows, batchRows, invRows, msgRows, staffRows, attRows, outboxRows, matRows] =
       await Promise.all([
@@ -242,7 +517,7 @@ export async function createApp(customSqlitePath?: string) {
         db.query<Record<string, unknown>>('SELECT * FROM inventory_items ORDER BY bay ASC, id ASC'),
         db.query<Record<string, unknown>>('SELECT * FROM messages ORDER BY created_at ASC, id ASC'),
         db.query<Record<string, unknown>>(
-          'SELECT id, email, full_name, role, title, created_at FROM users ORDER BY role ASC, id ASC',
+          "SELECT id, email, full_name, role, title, created_at FROM users WHERE role IN ('admin', 'staff') ORDER BY role ASC, id ASC",
         ),
         db.query<Record<string, unknown>>(
           'SELECT id, order_id, file_name, mime_type, size_bytes, data_url, created_at FROM order_attachments ORDER BY created_at ASC',
@@ -369,6 +644,9 @@ export async function createApp(customSqlitePath?: string) {
         bestSupplierMoq: String(m.best_supplier_moq),
         leadTimeDays: Number(m.lead_time_days),
         marketNote: String(m.market_note),
+        priceSource: (MATERIAL_PRICE_SOURCES.includes(String(m.price_source ?? '') as MaterialPriceSource)
+          ? String(m.price_source)
+          : 'estimated') as MaterialPriceSource,
         updatedAt: String(m.updated_at),
       })),
     };
@@ -530,12 +808,22 @@ export async function createApp(customSqlitePath?: string) {
     }
   });
 
-  app.put('/api/admin/settings', requireAdmin, async (req, res) => {
+  app.put('/api/admin/settings', requireAdmin, async (req: AuthedRequest, res) => {
     try {
       const incoming = (req.body?.settings ?? req.body ?? {}) as Partial<SiteSettings>;
       const updated = await saveSiteSettings(db, {
         ...incoming,
         setupCompleted: true,
+      });
+      await writeAuditLog(db, {
+        actorUserId: req.authUser?.id,
+        actorEmail: req.authUser?.email ?? 'admin',
+        actorRole: req.authUser?.role ?? 'admin',
+        action: 'settings.update',
+        resourceType: 'site_settings',
+        resourceId: 'site_settings_json',
+        detail: { brandName: updated.brandName, currencyCode: updated.currencyCode },
+        clientIp: getClientIp(req),
       });
       res.json({ settings: updated });
     } catch {
@@ -545,11 +833,12 @@ export async function createApp(customSqlitePath?: string) {
 
   app.get('/api/auth/status', async (req, res) => {
     try {
-      const [adminRow, setupRec, user] = await Promise.all([
+      const [adminRow, setupRec, rawUser] = await Promise.all([
         db.get<{ cnt: number | string }>("SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'"),
         getOneTimeSetupRecord(db),
-        resolveSession(req),
+        resolveSession(req, 'staff'),
       ]);
+      const user = rawUser && rawUser.role !== 'customer' ? rawUser : null;
       const hasAdmin = Number(adminRow?.cnt ?? 0) > 0 || envAdminPasscode.length > 0;
       const oneTimeSetupAvailable = !hasAdmin && setupRec.available;
       res.json({
@@ -603,39 +892,56 @@ export async function createApp(customSqlitePath?: string) {
         return;
       }
 
-      const savedSettings = await saveSiteSettings(db, {
-        ...incomingSettings,
-        setupCompleted: true,
-      });
-
-      if (clearSampleData) {
-        await db.run('DELETE FROM messages');
-        await db.run('DELETE FROM factory_batches');
-        await db.run('DELETE FROM orders');
-      }
-
       const passwordHash = hashPassword(password);
       const createdAt = new Date().toISOString();
 
-      await db.run(
-        `INSERT INTO users (email, full_name, password_hash, role, title, created_at)
-         VALUES (?, ?, ?, 'admin', ?, ?)`,
-        [email, fullName, passwordHash, `Managing Director · ${savedSettings.studioName}`, createdAt],
-      );
+      const txResult = await db.transaction(async (tx) => {
+        await acquireAdvisoryLock(tx, 77001);
+        const existingInTx = await tx.get<{ cnt: number | string }>(
+          "SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'",
+        );
+        if (Number(existingInTx?.cnt ?? 0) > 0) {
+          return { conflict: true as const };
+        }
 
-      // Permanently revoke the one-time setup login & purge setup sessions immediately
-      await burnOneTimeSetupCredential(db);
+        const savedSettings = await saveSiteSettings(tx, {
+          ...incomingSettings,
+          setupCompleted: true,
+        });
+
+        if (clearSampleData) {
+          await tx.run('DELETE FROM messages');
+          await tx.run('DELETE FROM factory_batches');
+          await tx.run('DELETE FROM orders');
+        }
+
+        await tx.run(
+          `INSERT INTO users (email, full_name, password_hash, role, title, created_at)
+           VALUES (?, ?, ?, 'admin', ?, ?)`,
+          [email, fullName, passwordHash, `Managing Director · ${savedSettings.studioName}`, createdAt],
+        );
+
+        await burnOneTimeSetupCredential(tx);
+
+        const created = await tx.get<{
+          id: number;
+          email: string;
+          full_name: string;
+          role: UserRole;
+          title: string;
+          created_at: string;
+        }>('SELECT id, email, full_name, role, title, created_at FROM users WHERE email = ?', [email]);
+
+        return { conflict: false as const, savedSettings, created };
+      });
+
+      if (txResult.conflict) {
+        res.status(409).json({ error: 'An administrator account has already been claimed.' });
+        return;
+      }
+
       localPreviewSetupCode = null;
-
-      const created = await db.get<{
-        id: number;
-        email: string;
-        full_name: string;
-        role: UserRole;
-        title: string;
-        created_at: string;
-      }>('SELECT id, email, full_name, role, title, created_at FROM users WHERE email = ?', [email]);
-
+      const created = txResult.created;
       if (!created) {
         res.status(500).json({ error: 'Failed to create administrator record.' });
         return;
@@ -650,7 +956,18 @@ export async function createApp(customSqlitePath?: string) {
         createdAt: created.created_at,
       };
       const token = await issueSession(safeUser);
-      res.status(201).json({ token, user: safeUser, settings: savedSettings });
+      setSessionCookie(req, res, STAFF_COOKIE_NAME, token, 24 * 60 * 60);
+      await writeAuditLog(db, {
+        actorUserId: safeUser.id,
+        actorEmail: safeUser.email,
+        actorRole: safeUser.role,
+        action: 'auth.setup_completed',
+        resourceType: 'admin',
+        resourceId: String(safeUser.id),
+        detail: { brandName: txResult.savedSettings.brandName, clearSampleData },
+        clientIp: getClientIp(req),
+      });
+      res.status(201).json({ token, user: safeUser, settings: txResult.savedSettings });
     } catch {
       res.status(500).json({ error: 'Unable to complete administrator setup.' });
     }
@@ -685,6 +1002,16 @@ export async function createApp(customSqlitePath?: string) {
           createdAt: '',
         };
         const token = await issueSession(safeUser);
+        setSessionCookie(req, res, STAFF_COOKIE_NAME, token, 24 * 60 * 60);
+        await writeAuditLog(db, {
+          actorUserId: 0,
+          actorEmail: safeUser.email,
+          actorRole: safeUser.role,
+          action: 'auth.staff_login',
+          resourceType: 'session',
+          detail: { method: 'env_admin' },
+          clientIp: getClientIp(req),
+        });
         res.json({ token, user: safeUser, requiresSetup: false });
         return;
       }
@@ -699,6 +1026,13 @@ export async function createApp(customSqlitePath?: string) {
           return;
         }
         if (!verifyPassword(password.trim(), setupRec.codeHash)) {
+          await writeAuditLog(db, {
+            actorEmail: email,
+            actorRole: 'setup',
+            action: 'auth.login_failed',
+            resourceType: 'setup',
+            clientIp: getClientIp(req),
+          });
           res.status(401).json({ error: 'Invalid one-time setup passcode.' });
           return;
         }
@@ -713,6 +1047,7 @@ export async function createApp(customSqlitePath?: string) {
         };
         // Short-lived 30-minute setup session token
         const token = await issueSession(setupUser, 30 * 60 * 1000);
+        setSessionCookie(req, res, STAFF_COOKIE_NAME, token, 30 * 60);
         res.json({ token, user: setupUser, requiresSetup: true });
         return;
       }
@@ -728,7 +1063,19 @@ export async function createApp(customSqlitePath?: string) {
       }>('SELECT * FROM users WHERE email = ?', [email]);
 
       if (!row || !verifyPassword(password, row.password_hash)) {
+        await writeAuditLog(db, {
+          actorEmail: email,
+          actorRole: 'anonymous',
+          action: 'auth.staff_login_failed',
+          resourceType: 'session',
+          clientIp: getClientIp(req),
+        });
         res.status(401).json({ error: 'Invalid staff email or password.' });
+        return;
+      }
+
+      if (row.role === 'customer') {
+        res.status(401).json({ error: 'Customer accounts must sign in through the Customer Dashboard.' });
         return;
       }
 
@@ -741,6 +1088,15 @@ export async function createApp(customSqlitePath?: string) {
         createdAt: row.created_at,
       };
       const token = await issueSession(safeUser);
+      setSessionCookie(req, res, STAFF_COOKIE_NAME, token, 24 * 60 * 60);
+      await writeAuditLog(db, {
+        actorUserId: safeUser.id,
+        actorEmail: safeUser.email,
+        actorRole: safeUser.role,
+        action: 'auth.staff_login',
+        resourceType: 'session',
+        clientIp: getClientIp(req),
+      });
       res.json({ token, user: safeUser, requiresSetup: false });
     } catch {
       res.status(500).json({ error: 'Unable to verify credentials right now.' });
@@ -754,6 +1110,12 @@ export async function createApp(customSqlitePath?: string) {
         const tokenHash = hashSessionToken(header.slice(7).trim());
         await db.run('DELETE FROM sessions WHERE token_hash = ?', [tokenHash]);
       }
+      const cookies = parseCookies(req);
+      if (cookies[STAFF_COOKIE_NAME]) {
+        const cookieHash = hashSessionToken(cookies[STAFF_COOKIE_NAME]);
+        await db.run('DELETE FROM sessions WHERE token_hash = ?', [cookieHash]);
+      }
+      clearSessionCookie(req, res, STAFF_COOKIE_NAME);
       res.json({ ok: true });
     } catch {
       res.status(500).json({ error: 'Logout failed.' });
@@ -866,6 +1228,229 @@ export async function createApp(customSqlitePath?: string) {
     }
   });
 
+  // ==================== CUSTOMER ACCOUNTS & SAVED PROJECTS ====================
+
+  app.post('/api/customer/register', loginRateLimit, async (req, res) => {
+    try {
+      const fullName = String(req.body?.fullName ?? '').trim().slice(0, 100);
+      const email = normalizeEmail(String(req.body?.email ?? ''));
+      const password = String(req.body?.password ?? '');
+
+      if (fullName.length < 2) {
+        res.status(400).json({ error: 'Enter your full name (at least 2 characters).' });
+        return;
+      }
+      if (!isValidEmail(email)) {
+        res.status(400).json({ error: 'Enter a valid email address.' });
+        return;
+      }
+      if (password.length < 8 || password.length > 128) {
+        res.status(400).json({ error: 'Password must be at least 8 characters.' });
+        return;
+      }
+
+      const createdAt = new Date().toISOString();
+      const txOutcome = await db.transaction(async (tx) => {
+        const dup = await tx.get<{ id: number }>('SELECT id FROM users WHERE email = ?', [email]);
+        if (dup) return { duplicate: true as const };
+
+        await tx.run(
+          `INSERT INTO users (email, full_name, password_hash, role, title, created_at)
+           VALUES (?, ?, ?, 'customer', 'Client Account', ?)`,
+          [email, fullName, hashPassword(password), createdAt],
+        );
+
+        const created = await tx.get<{
+          id: number;
+          email: string;
+          full_name: string;
+          role: UserRole;
+          title: string;
+          created_at: string;
+        }>('SELECT id, email, full_name, role, title, created_at FROM users WHERE email = ?', [email]);
+        return { duplicate: false as const, created };
+      });
+
+      if (txOutcome.duplicate) {
+        res.status(409).json({ error: 'An account with that email already exists. Sign in instead.' });
+        return;
+      }
+      if (!txOutcome.created) {
+        res.status(500).json({ error: 'Unable to create customer account.' });
+        return;
+      }
+
+      const safeUser: SafeUser = {
+        id: Number(txOutcome.created.id),
+        email: txOutcome.created.email,
+        fullName: txOutcome.created.full_name,
+        role: txOutcome.created.role,
+        title: txOutcome.created.title,
+        createdAt: txOutcome.created.created_at,
+      };
+      const ttlMs = 7 * 24 * 60 * 60 * 1000;
+      const token = await issueSession(safeUser, ttlMs);
+      setSessionCookie(req, res, CUSTOMER_COOKIE_NAME, token, 7 * 24 * 60 * 60);
+      await writeAuditLog(db, {
+        actorUserId: safeUser.id,
+        actorEmail: safeUser.email,
+        actorRole: safeUser.role,
+        action: 'customer.register',
+        resourceType: 'user',
+        resourceId: String(safeUser.id),
+        clientIp: getClientIp(req),
+      });
+      res.status(201).json({ token, user: safeUser });
+    } catch {
+      res.status(500).json({ error: 'Unable to register customer account right now.' });
+    }
+  });
+
+  app.post('/api/customer/login', loginRateLimit, async (req, res) => {
+    try {
+      const email = normalizeEmail(String(req.body?.email ?? ''));
+      const password = String(req.body?.password ?? '');
+      if (!isValidEmail(email) || !password) {
+        res.status(400).json({ error: 'Enter a valid email address and password.' });
+        return;
+      }
+
+      const row = await db.get<{
+        id: number;
+        email: string;
+        full_name: string;
+        password_hash: string;
+        role: UserRole;
+        title: string;
+        created_at: string;
+      }>('SELECT * FROM users WHERE email = ?', [email]);
+
+      if (!row || row.role === 'setup' || !verifyPassword(password, row.password_hash)) {
+        await writeAuditLog(db, {
+          actorEmail: email,
+          actorRole: 'customer',
+          action: 'customer.login_failed',
+          resourceType: 'session',
+          clientIp: getClientIp(req),
+        });
+        res.status(401).json({ error: 'Invalid email address or password.' });
+        return;
+      }
+
+      const safeUser: SafeUser = {
+        id: Number(row.id),
+        email: row.email,
+        fullName: row.full_name,
+        role: row.role,
+        title: row.title,
+        createdAt: row.created_at,
+      };
+      const ttlMs = 7 * 24 * 60 * 60 * 1000;
+      const token = await issueSession(safeUser, ttlMs);
+      setSessionCookie(req, res, CUSTOMER_COOKIE_NAME, token, 7 * 24 * 60 * 60);
+      await writeAuditLog(db, {
+        actorUserId: safeUser.id,
+        actorEmail: safeUser.email,
+        actorRole: safeUser.role,
+        action: 'customer.login',
+        resourceType: 'session',
+        clientIp: getClientIp(req),
+      });
+      res.json({ token, user: safeUser });
+    } catch {
+      res.status(500).json({ error: 'Unable to sign in right now.' });
+    }
+  });
+
+  app.get('/api/customer/me', async (req, res) => {
+    try {
+      const user = await resolveSession(req, 'customer');
+      if (!user || user.role === 'setup' || user.id <= 0) {
+        res.json({ user: null });
+        return;
+      }
+      res.json({ user });
+    } catch {
+      res.status(500).json({ error: 'Unable to verify customer session.' });
+    }
+  });
+
+  app.post('/api/customer/logout', async (req, res) => {
+    try {
+      const header = req.headers.authorization;
+      if (header?.startsWith('Bearer ')) {
+        const tokenHash = hashSessionToken(header.slice(7).trim());
+        await db.run('DELETE FROM sessions WHERE token_hash = ?', [tokenHash]);
+      }
+      const cookies = parseCookies(req);
+      if (cookies[CUSTOMER_COOKIE_NAME]) {
+        const cookieHash = hashSessionToken(cookies[CUSTOMER_COOKIE_NAME]);
+        await db.run('DELETE FROM sessions WHERE token_hash = ?', [cookieHash]);
+      }
+      clearSessionCookie(req, res, CUSTOMER_COOKIE_NAME);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Logout failed.' });
+    }
+  });
+
+  app.use(
+    createProjectsRouter({
+      db,
+      requireCustomer,
+      normalizeHouseConfigPayload,
+      makeOpaqueId,
+      getClientIp,
+    }),
+  );
+
+  app.get('/api/customer/orders', requireCustomer, async (req: AuthedRequest, res) => {
+    try {
+      const userId = req.authUser!.id;
+      const email = normalizeEmail(req.authUser!.email);
+      const orderRows = await db.query<Record<string, unknown>>(
+        'SELECT * FROM orders WHERE user_id = ? OR LOWER(email) = ? ORDER BY created_at DESC, id DESC',
+        [userId, email],
+      );
+
+      const orders = await Promise.all(
+        orderRows.map(async (o) => {
+          const batch = await db.get<{ bay: string; status: string; progress_pct: number }>(
+            'SELECT bay, status, progress_pct FROM factory_batches WHERE project_ref = ? ORDER BY created_at DESC LIMIT 1',
+            [String(o.id)],
+          );
+          const msgCount = await db.get<{ cnt: number | string }>(
+            'SELECT COUNT(*) as cnt FROM messages WHERE order_id = ?',
+            [String(o.id)],
+          );
+          return {
+            id: String(o.id),
+            createdAt: String(o.created_at),
+            clientName: String(o.client_name),
+            email: String(o.email),
+            parish: String(o.parish),
+            siteAddress: String(o.site_address),
+            mode: String(o.mode),
+            summaryTitle: String(o.summary_title),
+            cassetteCount: Number(o.cassette_count),
+            totalJmd: Number(o.total_jmd),
+            stage: String(o.stage),
+            assemblyPct: Number(o.assembly_pct),
+            status: String(o.status),
+            batchBay: batch?.bay ?? null,
+            batchStatus: batch?.status ?? null,
+            batchProgressPct: batch ? Number(batch.progress_pct) : null,
+            messageCount: Number(msgCount?.cnt ?? 0),
+          };
+        }),
+      );
+
+      res.json({ orders });
+    } catch {
+      res.status(500).json({ error: 'Unable to load customer orders.' });
+    }
+  });
+
   // ==================== PUBLIC / CUSTOMER ROUTES ====================
 
   app.post('/api/orders', orderWriteRateLimit, async (req, res) => {
@@ -876,9 +1461,7 @@ export async function createApp(customSqlitePath?: string) {
       const parish = String(req.body?.parish ?? siteCfg.defaultRegion).trim().slice(0, 60);
       const siteLocationDetail = String(req.body?.siteLocationDetail ?? '').trim().slice(0, 140);
       const mode = req.body?.mode === 'cassettes' ? 'cassettes' : 'house';
-      const summaryTitle = String(req.body?.summaryTitle ?? '').trim().slice(0, 180);
-      const cassetteCount = Math.max(1, Math.min(500, Math.round(Number(req.body?.cassetteCount ?? 1))));
-      const totalJmd = Math.max(0, Math.min(500_000_000, Math.round(Number(req.body?.totalJmd ?? 0))));
+      const summaryTitleRaw = String(req.body?.summaryTitle ?? '').trim().slice(0, 180);
       const notes = String(req.body?.notes ?? '').trim().slice(0, 600);
 
       if (clientName.length < 2) {
@@ -889,6 +1472,70 @@ export async function createApp(customSqlitePath?: string) {
         res.status(400).json({ error: 'Please provide a valid email address.' });
         return;
       }
+
+      // Server-side authoritative pricing & specification validation
+      let cassetteCount = Math.round(Number(req.body?.cassetteCount ?? 0));
+      let totalJmd = Math.round(Number(req.body?.totalJmd ?? 0));
+      let summaryTitle = summaryTitleRaw;
+
+      if (mode === 'house' && req.body?.config && typeof req.body.config === 'object') {
+        const normalized = normalizeHouseConfigPayload(req.body.config as Record<string, unknown>);
+        if (!normalized.config) {
+          res.status(400).json({ error: normalized.error ?? 'Invalid house preset configuration.' });
+          return;
+        }
+        const normalizedConfig = normalized.config;
+        const presetId = normalizedConfig.presetId;
+        const presetMeta = HOUSE_PRESETS[presetId];
+        const specLabel =
+          normalizedConfig.specSystem === 'locked-timber' ? '50×90 Locked' : '50×98 Live';
+        const metrics = computeHouseMetrics(normalizedConfig, siteCfg);
+        cassetteCount = metrics.totalCassettes;
+        totalJmd = Math.round(metrics.grandTotalJmd);
+        summaryTitle =
+          presetId === 'one-piece'
+            ? `${presetMeta.name} · 1 Standalone Cassette (${specLabel})`
+            : `${presetMeta.name} · ${metrics.baysX}×${metrics.baysZ} Bays (${specLabel})`;
+      } else if (
+        mode === 'cassettes' &&
+        req.body?.cassetteQuantities &&
+        typeof req.body.cassetteQuantities === 'object'
+      ) {
+        const bag = req.body.cassetteQuantities as Record<string, unknown>;
+        let sumQty = 0;
+        let sumJmd = 0;
+        for (const [k, v] of Object.entries(bag)) {
+          if (!VALID_PIECE_CODES.has(k as PieceCode)) {
+            res.status(400).json({ error: `Unknown cassette code: ${k}` });
+            return;
+          }
+          const qty = Math.round(Number(v ?? 0));
+          if (!Number.isFinite(qty) || qty < 0 || qty > 500) {
+            res.status(400).json({ error: `Invalid quantity for cassette ${k}.` });
+            return;
+          }
+          if (qty > 0) {
+            sumQty += qty;
+            sumJmd += qty * getEffectivePiecePrice(k as PieceCode, siteCfg);
+          }
+        }
+        if (sumQty < 1 || sumQty > 500) {
+          res.status(400).json({ error: 'Cassette order must contain between 1 and 500 modules.' });
+          return;
+        }
+        cassetteCount = sumQty;
+        totalJmd = Math.round(sumJmd);
+        summaryTitle = `Cassette Yard Order (${sumQty} pcs)`;
+      } else {
+        res.status(400).json({
+          error:
+            mode === 'house'
+              ? 'Authoritative house configuration payload (config) is required for server-side pricing.'
+              : 'Authoritative cassette quantity map (cassetteQuantities) is required for server-side pricing.',
+        });
+        return;
+      }
+
       if (!summaryTitle) {
         res.status(400).json({ error: 'Order specification summary is required.' });
         return;
@@ -900,11 +1547,10 @@ export async function createApp(customSqlitePath?: string) {
         return;
       }
 
-      const countRow = await db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM orders');
-      const seq = Number(countRow?.cnt ?? 0);
       const prefix = siteCfg.orderPrefix || 'MOD';
-      const orderId = `${prefix}-88${50 + seq}`;
-      const batchId = `${prefix}-${210 + seq}`;
+      const orderId = makeOpaqueId(prefix, 4);
+      const batchId = makeOpaqueId(`${prefix}-B`, 3);
+      const msgId = `msg-${crypto.randomBytes(6).toString('hex')}`;
       const today = new Date().toISOString().slice(0, 10);
       const nowTime = new Date().toTimeString().slice(0, 5);
       const resolvedSiteAddress = siteLocationDetail
@@ -913,80 +1559,87 @@ export async function createApp(customSqlitePath?: string) {
           ? `${parish} · ${siteCfg.locationLabel}`
           : parish;
 
-      await db.run(
-        `INSERT INTO orders (
-          id, created_at, client_name, email, parish, site_address, mode,
-          summary_title, cassette_count, total_jmd, notes, stage,
-          assembly_pct, invoice_paid_count, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Deposit Settled', 10, 0, 'Pending Review')`,
-        [
-          orderId,
-          today,
-          clientName,
-          email,
-          parish,
-          resolvedSiteAddress,
-          mode,
-          summaryTitle,
-          cassetteCount,
-          totalJmd,
-          notes || 'Standard hillside track delivery.',
-        ],
-      );
+      const customerSession = await resolveSession(req, 'customer');
+      const linkedUserId =
+        customerSession && customerSession.id > 0 ? customerSession.id : null;
 
-      for (const att of attachmentValidation.valid) {
-        await db.run(
-          `INSERT INTO order_attachments (id, order_id, file_name, mime_type, size_bytes, data_url, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      await db.transaction(async (tx) => {
+        await tx.run(
+          `INSERT INTO orders (
+            id, created_at, client_name, email, parish, site_address, mode,
+            summary_title, cassette_count, total_jmd, notes, stage,
+            assembly_pct, invoice_paid_count, status, user_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Deposit Settled', 10, 0, 'Pending Review', ?)`,
           [
-            att.id,
             orderId,
-            att.fileName,
-            att.mimeType,
-            att.sizeBytes,
-            att.dataUrl,
+            today,
+            clientName,
+            email,
+            parish,
+            resolvedSiteAddress,
+            mode,
+            summaryTitle,
+            cassetteCount,
+            totalJmd,
+            notes || 'Standard hillside track delivery.',
+            linkedUserId,
+          ],
+        );
+
+        for (const att of attachmentValidation.valid) {
+          await tx.run(
+            `INSERT INTO order_attachments (id, order_id, file_name, mime_type, size_bytes, data_url, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+              att.id,
+              orderId,
+              att.fileName,
+              att.mimeType,
+              att.sizeBytes,
+              att.dataUrl,
+              new Date().toISOString(),
+            ],
+          );
+        }
+
+        await tx.run(
+          `INSERT INTO factory_batches (
+            id, title, project_ref, client_name, parish, bay, cassette_count,
+            estimated_jmd, progress_pct, status, shift, start_hour, end_hour, carrier, created_at
+          ) VALUES (?, ?, ?, ?, ?, 'bay-01', ?, ?, 10, 'Queued', 'Shift B', 14.5, 17.5, ?, ?)`,
+          [
+            batchId,
+            mode === 'cassettes' ? `Yard Pick · ${summaryTitle}` : summaryTitle,
+            orderId,
+            clientName,
+            parish,
+            cassetteCount,
+            totalJmd,
+            `${siteCfg.millName} Dispatch`,
+            today,
+          ],
+        );
+
+        await tx.run(
+          `INSERT INTO messages (id, order_id, sender, author, timestamp, body, created_at)
+           VALUES (?, ?, 'coordinator', ?, ?, ?, ?)`,
+          [
+            msgId,
+            orderId,
+            `Project Coordinator · ${siteCfg.millName}`,
+            nowTime,
+            `Requisition ${orderId} received at ${siteCfg.millName}. We will verify your ${parish} access notes${attachmentValidation.valid.length > 0 ? ` and ${attachmentValidation.valid.length} attached site photo(s)` : ''} and confirm your yard allotment schedule.`,
             new Date().toISOString(),
           ],
         );
-      }
 
-      await db.run(
-        `INSERT INTO factory_batches (
-          id, title, project_ref, client_name, parish, bay, cassette_count,
-          estimated_jmd, progress_pct, status, shift, start_hour, end_hour, carrier, created_at
-        ) VALUES (?, ?, ?, ?, ?, 'bay-01', ?, ?, 10, 'Queued', 'Shift B', 14.5, 17.5, ?, ?)`,
-        [
-          batchId,
-          mode === 'cassettes' ? `Yard Pick · ${summaryTitle}` : summaryTitle,
-          orderId,
-          clientName,
-          parish,
-          cassetteCount,
-          totalJmd,
-          `${siteCfg.millName} Dispatch`,
-          today,
-        ],
-      );
+        await tx.run('UPDATE factory_settings SET value = ? WHERE key = ?', [
+          `${nowTime} EST`,
+          'last_synced_at',
+        ]);
+      });
 
-      await db.run(
-        `INSERT INTO messages (id, order_id, sender, author, timestamp, body, created_at)
-         VALUES (?, ?, 'coordinator', ?, ?, ?, ?)`,
-        [
-          `msg-${Date.now()}`,
-          orderId,
-          `Project Coordinator · ${siteCfg.millName}`,
-          nowTime,
-          `Requisition ${orderId} received at ${siteCfg.millName}. We will verify your ${parish} access notes${attachmentValidation.valid.length > 0 ? ` and ${attachmentValidation.valid.length} attached site photo(s)` : ''} and confirm your yard allotment schedule.`,
-          new Date().toISOString(),
-        ],
-      );
-
-      await db.run('UPDATE factory_settings SET value = ? WHERE key = ?', [
-        `${nowTime} EST`,
-        'last_synced_at',
-      ]);
-
-      // Send customer confirmation & yard alert emails (Resend when configured, SQL outbox always)
+      // Dispatch transactional emails strictly after DB commit succeeds
       const formattedTotal = `${siteCfg.currencySymbol}${Math.round(totalJmd).toLocaleString('en-US')}`;
       await Promise.all([
         sendTransactionalEmail(db, {
@@ -1018,9 +1671,22 @@ export async function createApp(customSqlitePath?: string) {
         }),
       ]);
 
+      await writeAuditLog(db, {
+        actorUserId: linkedUserId,
+        actorEmail: email,
+        actorRole: customerSession?.role ?? 'guest',
+        action: 'order.create',
+        resourceType: 'order',
+        resourceId: orderId,
+        detail: { mode, cassetteCount, totalJmd, parish },
+        clientIp: getClientIp(req),
+      });
+
       res.status(201).json({
         orderId,
         batchId,
+        cassetteCount,
+        totalJmd,
         attachmentsSaved: attachmentValidation.valid.length,
       });
     } catch {
@@ -1122,7 +1788,8 @@ export async function createApp(customSqlitePath?: string) {
         return;
       }
 
-      const staffUser = await resolveSession(req);
+      const staffUser = await resolveSession(req, 'staff');
+      const customerUser = await resolveSession(req, 'customer');
       const order = await db.get<Record<string, unknown>>(
         'SELECT id, client_name, email FROM orders WHERE UPPER(id) = ?',
         [orderId],
@@ -1134,20 +1801,29 @@ export async function createApp(customSqlitePath?: string) {
 
       let sender: 'coordinator' | 'client' = 'client';
       let author = String(order.client_name);
+      const orderEmail = normalizeEmail(String(order.email));
 
       if (staffUser && (staffUser.role === 'admin' || staffUser.role === 'staff')) {
         sender = 'coordinator';
         author = `${staffUser.fullName} · ${staffUser.title}`;
+      } else if (
+        customerUser &&
+        customerUser.role !== 'setup' &&
+        customerUser.id > 0 &&
+        normalizeEmail(customerUser.email) === orderEmail
+      ) {
+        sender = 'client';
+        author = customerUser.fullName || String(order.client_name);
       } else {
         const providedEmail = normalizeEmail(String(req.body?.email ?? ''));
-        if (providedEmail !== normalizeEmail(String(order.email))) {
+        if (!providedEmail || providedEmail !== orderEmail) {
           res.status(403).json({ error: 'Verify your order email to message the Kingston coordinator.' });
           return;
         }
       }
 
       const nowTime = new Date().toTimeString().slice(0, 5);
-      const msgId = `msg-${Date.now()}`;
+      const msgId = `msg-${crypto.randomBytes(6).toString('hex')}`;
       await db.run(
         `INSERT INTO messages (id, order_id, sender, author, timestamp, body, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -1219,11 +1895,9 @@ export async function createApp(customSqlitePath?: string) {
         return;
       }
 
-      const countRow = await db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM factory_batches');
-      const num = 215 + Number(countRow?.cnt ?? 0);
       const prefix = siteCfg.orderPrefix || 'MOD';
-      const batchId = `${prefix}-${num}`;
-      const projectRef = `${prefix}-88${60 + Number(countRow?.cnt ?? 0)}`;
+      const batchId = makeOpaqueId(`${prefix}-B`, 3);
+      const projectRef = makeOpaqueId(prefix, 4);
       const today = new Date().toISOString().slice(0, 10);
 
       await db.run(
@@ -1243,39 +1917,44 @@ export async function createApp(customSqlitePath?: string) {
   app.post('/api/staff/batches/:id/advance', requireStaff, async (req, res) => {
     try {
       const batchId = String(req.params.id ?? '');
-      const batch = await db.get<{ bay: string; progress_pct: number; status: string; project_ref: string }>(
-        'SELECT bay, progress_pct, status, project_ref FROM factory_batches WHERE id = ?',
-        [batchId],
-      );
-      if (!batch) {
+      const notFound = await db.transaction(async (tx) => {
+        const batch = await tx.get<{ bay: string; progress_pct: number; status: string; project_ref: string }>(
+          'SELECT bay, progress_pct, status, project_ref FROM factory_batches WHERE id = ?',
+          [batchId],
+        );
+        if (!batch) return true;
+
+        const idx = BAY_SEQUENCE.indexOf(batch.bay as (typeof BAY_SEQUENCE)[number]);
+        let nextBay = batch.bay;
+        let nextPct = Number(batch.progress_pct);
+        let nextStatus = batch.status;
+
+        if (idx >= 0 && idx < BAY_SEQUENCE.length - 1) {
+          nextBay = BAY_SEQUENCE[idx + 1];
+          nextPct = Math.min(95, nextPct + 22);
+          nextStatus = 'In Progress';
+        } else if (batch.status !== 'Dispatched') {
+          nextPct = 100;
+          nextStatus = 'Ready';
+        }
+
+        await tx.run(
+          'UPDATE factory_batches SET bay = ?, progress_pct = ?, status = ? WHERE id = ?',
+          [nextBay, nextPct, nextStatus, batchId],
+        );
+
+        const orderStage = nextStatus === 'Ready' ? 'Dispatch' : 'Mill Fabrication';
+        await tx.run(
+          'UPDATE orders SET stage = ?, assembly_pct = ?, status = ? WHERE id = ?',
+          [orderStage, Math.min(95, nextPct), nextStatus === 'Ready' ? 'Scheduled' : 'In Mill', batch.project_ref],
+        );
+        return false;
+      });
+
+      if (notFound) {
         res.status(404).json({ error: 'Batch not found.' });
         return;
       }
-
-      const idx = BAY_SEQUENCE.indexOf(batch.bay as (typeof BAY_SEQUENCE)[number]);
-      let nextBay = batch.bay;
-      let nextPct = Number(batch.progress_pct);
-      let nextStatus = batch.status;
-
-      if (idx >= 0 && idx < BAY_SEQUENCE.length - 1) {
-        nextBay = BAY_SEQUENCE[idx + 1];
-        nextPct = Math.min(95, nextPct + 22);
-        nextStatus = 'In Progress';
-      } else if (batch.status !== 'Dispatched') {
-        nextPct = 100;
-        nextStatus = 'Ready';
-      }
-
-      await db.run(
-        'UPDATE factory_batches SET bay = ?, progress_pct = ?, status = ? WHERE id = ?',
-        [nextBay, nextPct, nextStatus, batchId],
-      );
-
-      const orderStage = nextStatus === 'Ready' ? 'Dispatch' : 'Mill Fabrication';
-      await db.run(
-        'UPDATE orders SET stage = ?, assembly_pct = ?, status = ? WHERE id = ?',
-        [orderStage, Math.min(95, nextPct), nextStatus === 'Ready' ? 'Scheduled' : 'In Mill', batch.project_ref],
-      );
 
       res.json(await buildFactoryStatePayload());
     } catch {
@@ -1286,23 +1965,28 @@ export async function createApp(customSqlitePath?: string) {
   app.post('/api/staff/batches/:id/dispatch', requireStaff, async (req, res) => {
     try {
       const batchId = String(req.params.id ?? '');
-      const batch = await db.get<{ project_ref: string }>(
-        'SELECT project_ref FROM factory_batches WHERE id = ?',
-        [batchId],
-      );
-      if (!batch) {
+      const notFound = await db.transaction(async (tx) => {
+        const batch = await tx.get<{ project_ref: string }>(
+          'SELECT project_ref FROM factory_batches WHERE id = ?',
+          [batchId],
+        );
+        if (!batch) return true;
+
+        await tx.run(
+          "UPDATE factory_batches SET bay = 'bay-04', progress_pct = 100, status = 'Dispatched' WHERE id = ?",
+          [batchId],
+        );
+        await tx.run(
+          "UPDATE orders SET stage = 'On-Site Bolt Assembly', assembly_pct = 100, status = 'Dispatched' WHERE id = ?",
+          [batch.project_ref],
+        );
+        return false;
+      });
+
+      if (notFound) {
         res.status(404).json({ error: 'Batch not found.' });
         return;
       }
-
-      await db.run(
-        "UPDATE factory_batches SET bay = 'bay-04', progress_pct = 100, status = 'Dispatched' WHERE id = ?",
-        [batchId],
-      );
-      await db.run(
-        "UPDATE orders SET stage = 'On-Site Bolt Assembly', assembly_pct = 100, status = 'Dispatched' WHERE id = ?",
-        [batch.project_ref],
-      );
 
       res.json(await buildFactoryStatePayload());
     } catch {
@@ -1391,17 +2075,20 @@ export async function createApp(customSqlitePath?: string) {
         return;
       }
 
-      const dup = await db.get<{ id: number }>('SELECT id FROM users WHERE email = ?', [email]);
-      if (dup) {
+      const dupError = await db.transaction(async (tx) => {
+        const dup = await tx.get<{ id: number }>('SELECT id FROM users WHERE email = ?', [email]);
+        if (dup) return true;
+        await tx.run(
+          `INSERT INTO users (email, full_name, password_hash, role, title, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [email, fullName, hashPassword(password), role, title, new Date().toISOString()],
+        );
+        return false;
+      });
+      if (dupError) {
         res.status(409).json({ error: 'A staff account with that email already exists.' });
         return;
       }
-
-      await db.run(
-        `INSERT INTO users (email, full_name, password_hash, role, title, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [email, fullName, hashPassword(password), role, title, new Date().toISOString()],
-      );
 
       res.status(201).json(await buildFactoryStatePayload());
     } catch {
@@ -1421,23 +2108,30 @@ export async function createApp(customSqlitePath?: string) {
         return;
       }
 
-      const target = await db.get<{ role: string }>('SELECT role FROM users WHERE id = ?', [targetId]);
-      if (!target) {
+      const outcome = await db.transaction(async (tx) => {
+        await acquireAdvisoryLock(tx, 77002);
+        const target = await tx.get<{ role: string }>('SELECT role FROM users WHERE id = ?', [targetId]);
+        if (!target) return 'not_found' as const;
+        if (target.role === 'admin') {
+          const admins = await tx.get<{ cnt: number | string }>(
+            "SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'",
+          );
+          if (Number(admins?.cnt ?? 0) <= 1) return 'last_admin' as const;
+        }
+        await tx.run('DELETE FROM sessions WHERE user_id = ?', [targetId]);
+        await tx.run('DELETE FROM users WHERE id = ?', [targetId]);
+        return 'ok' as const;
+      });
+
+      if (outcome === 'not_found') {
         res.status(404).json({ error: 'Staff account not found.' });
         return;
       }
-      if (target.role === 'admin') {
-        const admins = await db.get<{ cnt: number | string }>(
-          "SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'",
-        );
-        if (Number(admins?.cnt ?? 0) <= 1) {
-          res.status(400).json({ error: 'Cannot remove the last remaining administrator.' });
-          return;
-        }
+      if (outcome === 'last_admin') {
+        res.status(400).json({ error: 'Cannot remove the last remaining administrator.' });
+        return;
       }
 
-      await db.run('DELETE FROM sessions WHERE user_id = ?', [targetId]);
-      await db.run('DELETE FROM users WHERE id = ?', [targetId]);
       res.json(await buildFactoryStatePayload());
     } catch {
       res.status(500).json({ error: 'Unable to remove staff account.' });
@@ -1463,7 +2157,15 @@ export async function createApp(customSqlitePath?: string) {
     return MATERIAL_CATEGORIES.includes(s) ? s : fallback;
   };
 
-  app.post('/api/admin/materials', requireAdmin, async (req, res) => {
+  const sanitizePriceSource = (
+    v: unknown,
+    fallback: MaterialPriceSource,
+  ): MaterialPriceSource => {
+    const s = String(v ?? '').trim() as MaterialPriceSource;
+    return MATERIAL_PRICE_SOURCES.includes(s) ? s : fallback;
+  };
+
+  app.post('/api/admin/materials', requireAdmin, async (req: AuthedRequest, res) => {
     try {
       const name = String(req.body?.name ?? '').trim().slice(0, 140);
       const sku = String(req.body?.sku ?? '').trim().toUpperCase().slice(0, 32) || `JM-MAT-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
@@ -1475,6 +2177,7 @@ export async function createApp(customSqlitePath?: string) {
       const bestSupplierParish = String(req.body?.bestSupplierParish ?? 'Kingston').trim().slice(0, 60);
       const bestSupplierMoq = String(req.body?.bestSupplierMoq ?? '1 lot').trim().slice(0, 60);
       const marketNote = String(req.body?.marketNote ?? '').trim().slice(0, 260);
+      const priceSource = sanitizePriceSource(req.body?.priceSource, 'manual');
 
       if (name.length < 2) {
         res.status(400).json({ error: 'Material name is required.' });
@@ -1489,8 +2192,8 @@ export async function createApp(customSqlitePath?: string) {
           id, sku, name, category, cassette_usage, unit, qty_per_base_house,
           market_avg_jmd, current_purchase_jmd, current_overhead_jmd, current_supplier,
           best_supplier, best_supplier_parish, best_purchase_jmd, best_overhead_jmd,
-          best_supplier_moq, lead_time_days, market_note, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          best_supplier_moq, lead_time_days, market_note, price_source, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           sku,
@@ -1510,9 +2213,21 @@ export async function createApp(customSqlitePath?: string) {
           bestSupplierMoq,
           Math.max(1, Math.min(90, clampJmd(req.body?.leadTimeDays, 3, 90))),
           marketNote,
+          priceSource,
           today,
         ],
       );
+
+      await writeAuditLog(db, {
+        actorUserId: req.authUser?.id,
+        actorEmail: req.authUser?.email ?? 'admin',
+        actorRole: req.authUser?.role ?? 'admin',
+        action: 'material.create',
+        resourceType: 'jamaica_material_cost',
+        resourceId: id,
+        detail: { sku, name, priceSource },
+        clientIp: getClientIp(req),
+      });
 
       res.status(201).json(await buildFactoryStatePayload());
     } catch {
@@ -1520,7 +2235,7 @@ export async function createApp(customSqlitePath?: string) {
     }
   });
 
-  app.patch('/api/admin/materials/:id', requireAdmin, async (req, res) => {
+  app.patch('/api/admin/materials/:id', requireAdmin, async (req: AuthedRequest, res) => {
     try {
       const matId = String(req.params.id ?? '').trim().slice(0, 80);
       const existing = await db.get<Record<string, unknown>>(
@@ -1597,13 +2312,19 @@ export async function createApp(customSqlitePath?: string) {
         typeof req.body?.marketNote === 'string'
           ? req.body.marketNote.trim().slice(0, 260)
           : String(existing.market_note);
+      const nextPriceSource = sanitizePriceSource(
+        req.body?.priceSource,
+        req.body?.priceSource === undefined
+          ? 'manual'
+          : sanitizePriceSource(existing.price_source, 'estimated'),
+      );
 
       await db.run(
         `UPDATE jamaica_material_costs
          SET name = ?, category = ?, cassette_usage = ?, unit = ?, qty_per_base_house = ?,
              market_avg_jmd = ?, current_purchase_jmd = ?, current_overhead_jmd = ?, current_supplier = ?,
              best_supplier = ?, best_supplier_parish = ?, best_purchase_jmd = ?, best_overhead_jmd = ?,
-             best_supplier_moq = ?, lead_time_days = ?, market_note = ?, updated_at = ?
+             best_supplier_moq = ?, lead_time_days = ?, market_note = ?, price_source = ?, updated_at = ?
          WHERE id = ?`,
         [
           nextName,
@@ -1622,10 +2343,22 @@ export async function createApp(customSqlitePath?: string) {
           nextMoq,
           nextLead,
           nextNote,
+          nextPriceSource,
           today,
           matId,
         ],
       );
+
+      await writeAuditLog(db, {
+        actorUserId: req.authUser?.id,
+        actorEmail: req.authUser?.email ?? 'admin',
+        actorRole: req.authUser?.role ?? 'admin',
+        action: 'material.update',
+        resourceType: 'jamaica_material_cost',
+        resourceId: matId,
+        detail: { name: nextName, priceSource: nextPriceSource, currentPurchaseJmd: nextPurchase },
+        clientIp: getClientIp(req),
+      });
 
       res.json(await buildFactoryStatePayload());
     } catch {
@@ -1633,7 +2366,7 @@ export async function createApp(customSqlitePath?: string) {
     }
   });
 
-  app.delete('/api/admin/materials/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/materials/:id', requireAdmin, async (req: AuthedRequest, res) => {
     try {
       const matId = String(req.params.id ?? '').trim().slice(0, 80);
       const countRow = await db.get<{ cnt: number | string }>(
@@ -1644,56 +2377,80 @@ export async function createApp(customSqlitePath?: string) {
         return;
       }
       await db.run('DELETE FROM jamaica_material_costs WHERE id = ?', [matId]);
+      await writeAuditLog(db, {
+        actorUserId: req.authUser?.id,
+        actorEmail: req.authUser?.email ?? 'admin',
+        actorRole: req.authUser?.role ?? 'admin',
+        action: 'material.delete',
+        resourceType: 'jamaica_material_cost',
+        resourceId: matId,
+        clientIp: getClientIp(req),
+      });
       res.json(await buildFactoryStatePayload());
     } catch {
       res.status(500).json({ error: 'Unable to delete material cost record.' });
     }
   });
 
-  app.post('/api/admin/materials/reset', requireAdmin, async (_req, res) => {
+  app.post('/api/admin/materials/reset', requireAdmin, async (req: AuthedRequest, res) => {
     try {
-      await db.run('DELETE FROM jamaica_material_costs');
-      for (const m of DEFAULT_JAMAICA_MATERIALS) {
-        await db.run(
-          `INSERT INTO jamaica_material_costs (
-            id, sku, name, category, cassette_usage, unit, qty_per_base_house,
-            market_avg_jmd, current_purchase_jmd, current_overhead_jmd, current_supplier,
-            best_supplier, best_supplier_parish, best_purchase_jmd, best_overhead_jmd,
-            best_supplier_moq, lead_time_days, market_note, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            m.id,
-            m.sku,
-            m.name,
-            m.category,
-            m.cassetteUsage,
-            m.unit,
-            m.qtyPerBaseHouse,
-            m.marketAvgJmd,
-            m.currentPurchaseJmd,
-            m.currentOverheadJmd,
-            m.currentSupplier,
-            m.bestSupplier,
-            m.bestSupplierParish,
-            m.bestPurchaseJmd,
-            m.bestOverheadJmd,
-            m.bestSupplierMoq,
-            m.leadTimeDays,
-            m.marketNote,
-            m.updatedAt,
-          ],
-        );
-      }
+      await db.transaction(async (tx) => {
+        await tx.run('DELETE FROM jamaica_material_costs');
+        for (const m of DEFAULT_JAMAICA_MATERIALS) {
+          await tx.run(
+            `INSERT INTO jamaica_material_costs (
+              id, sku, name, category, cassette_usage, unit, qty_per_base_house,
+              market_avg_jmd, current_purchase_jmd, current_overhead_jmd, current_supplier,
+              best_supplier, best_supplier_parish, best_purchase_jmd, best_overhead_jmd,
+              best_supplier_moq, lead_time_days, market_note, price_source, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'estimated', ?)`,
+            [
+              m.id,
+              m.sku,
+              m.name,
+              m.category,
+              m.cassetteUsage,
+              m.unit,
+              m.qtyPerBaseHouse,
+              m.marketAvgJmd,
+              m.currentPurchaseJmd,
+              m.currentOverheadJmd,
+              m.currentSupplier,
+              m.bestSupplier,
+              m.bestSupplierParish,
+              m.bestPurchaseJmd,
+              m.bestOverheadJmd,
+              m.bestSupplierMoq,
+              m.leadTimeDays,
+              m.marketNote,
+              m.updatedAt,
+            ],
+          );
+        }
+      });
+      await writeAuditLog(db, {
+        actorUserId: req.authUser?.id,
+        actorEmail: req.authUser?.email ?? 'admin',
+        actorRole: req.authUser?.role ?? 'admin',
+        action: 'material.reset_benchmarks',
+        resourceType: 'jamaica_material_cost',
+        clientIp: getClientIp(req),
+      });
       res.json(await buildFactoryStatePayload());
     } catch {
       res.status(500).json({ error: 'Unable to reset Jamaican market benchmarks.' });
     }
   });
 
-  // Health check for Render.com zero-downtime deploys
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, status: 'ready', uptimeSec: Math.round(process.uptime()) });
-  });
+  // ==================== ADMIN AUDIT LOGS, HEALTH DIAGNOSTICS & BACKUP/RESTORE ====================
+  app.use(
+    createAdminOpsRouter({
+      db,
+      requireAdmin,
+      buildFactoryStatePayload,
+      getClientIp,
+    }),
+  );
 
   // ==================== FRONTEND SERVING (VITE DEV OR PRODUCTION DIST) ====================
   let closeFrontend: (() => Promise<void>) | null = null;
@@ -1801,7 +2558,7 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
   createApp()
     .then(({ app, db, closeFrontend }) => {
       const server = app.listen(port, host, () => {
-        console.log(`Jack's Hill server listening on http://${host}:${port}`);
+        logger.info('server.listening', { host, port, dialect: db.dialect });
       });
 
       let shuttingDown = false;

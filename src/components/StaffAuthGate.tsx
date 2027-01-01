@@ -535,10 +535,10 @@ export function StaffAuthGate({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {(
                         [
-                          ['mini', 'Mini (20×20)'],
-                          ['front', 'Front (5 Bays)'],
-                          ['hall', 'Hall (7×4)'],
-                          ['base', 'Base (9×7)'],
+                          ['mini', 'Studio 4×3 (36 pcs)'],
+                          ['front', 'Veranda 5×0 (15 pcs)'],
+                          ['hall', 'Pavilion 6×4 (58 pcs)'],
+                          ['base', 'Residence 9×6 (96 pcs)'],
                         ] as const
                       ).map(([k, label]) => (
                         <div key={k}>

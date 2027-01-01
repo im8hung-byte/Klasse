@@ -71,6 +71,8 @@ export interface HousePreset {
   baysX: number;
   baysZ: number;
   isOpenRun?: boolean;
+  /** Whether the configuration permits rotational / 360° orbit inspection (Mini is strictly locked non-rotating). */
+  allowRotation: boolean;
   defaultUpperRow: boolean;
   defaultUpperMode: 'none' | 'front-only' | 'perimeter';
   defaultFloor: FloorType;
@@ -363,20 +365,21 @@ export const FLOOR_VARIANT_META: Record<
 export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
   'one-piece': {
     id: 'one-piece',
-    name: 'One piece',
-    subtitle: '1 bay · 4.2 ft wide',
+    name: 'Module 1×0',
+    subtitle: '1 × 0 bay · 50 × 90 × 3.5 in · 1 cassette',
     description:
-      'A single standalone Neueklasse cassette—the unit you can carry up a hillside track, learn, and bolt into a larger wall later.',
+      'A single standalone Neueklasse cassette—50 in wide and 3.5 in thick, with zero building depth or footprint. Carry it up a hillside track and bolt it into a larger wall later.',
     baysX: 1,
     baysZ: 0,
     isOpenRun: true,
+    allowRotation: true,
     defaultUpperRow: false,
     defaultUpperMode: 'none',
     defaultFloor: 'block-curb',
     defaultRoof: false,
-    verandaNote: '50 × 90 in (Locked Timber) or 50 × 98 in (Jack’s Hill Live)',
+    verandaNote: 'Standalone cassette: 50 × 90 × 3.5 in (Locked Timber) or 50 × 98 × 3.5 in (Live). Zero building footprint.',
     referenceLivePriceJmd: 24355,
-    referenceLiveNote: 'One solid cassette. Site, carry, and tax excluded.',
+    referenceLiveNote: '1 lower cassette (SO) + 0 upper + 0 roof = 1 cassette total.',
     walls: {
       front: ['SO'],
       right: [],
@@ -386,19 +389,20 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
   },
   mini: {
     id: 'mini',
-    name: 'Mini',
-    subtitle: '4 × 3 bays · 16.7 ft span (20 × 20 ft veranda line)',
+    name: 'Studio 4×3',
+    subtitle: '4 × 3 bays · 16.7 × 12.5 ft · 36 cassettes',
     description:
-      'A self-contained studio pavilion inside a 20 × 20 ft veranda line. Compact enough to stage on a hillside clearing and expand room by room.',
+      'A self-contained 4 × 3 studio pavilion (16.7 × 12.5 ft, 208 sq ft) with 4 front bays (GL · DR · GL · LV), level clerestories, zinc roof, and concrete veranda plinth.',
     baysX: 4,
     baysZ: 3,
+    allowRotation: true,
     defaultUpperRow: true,
     defaultUpperMode: 'perimeter',
     defaultFloor: 'slab',
     defaultRoof: true,
-    verandaNote: '16.7 ft bay span across front; 20 × 20 ft inside veranda drip line.',
+    verandaNote: '4 × 50" = 16.7 ft wide by 3 × 50" = 12.5 ft deep (208 sq ft).',
     referenceLivePriceJmd: null,
-    referenceLiveNote: 'Computed live from exact 50-inch bay, perimeter clerestory, and 2-row roof cassette counts.',
+    referenceLiveNote: '14 lower bays + 14 perimeter uppers + 8 roof cassettes (2 rows × 4 cols) = 36 cassettes total.',
     walls: {
       front: ['GL', 'DR', 'GL', 'LV'],
       right: ['SO', 'LV', 'SO'],
@@ -408,21 +412,22 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
   },
   front: {
     id: 'front',
-    name: 'Front',
-    subtitle: '5 bays · 20.8–22 ft linear run',
+    name: 'Veranda 5×0',
+    subtitle: '5 × 0 bays · 20.8 × 4.2 ft canopy · 15 cassettes',
     description:
-      'A five-bay linear veranda wall or pavilion front with short uppers and zinc cover—ideal for a hillside studio porch or boundary run.',
+      'A five-bay linear veranda pavilion (SO · GL · DR · GL · LV) with 5 level clerestories and a 5-panel mono-slope zinc canopy—20.8 ft linear span, 87 sq ft covered.',
     baysX: 5,
     baysZ: 0,
     isOpenRun: true,
+    allowRotation: true,
     defaultUpperRow: true,
     defaultUpperMode: 'front-only',
     defaultFloor: 'slab',
     defaultRoof: true,
     verandaNote:
-      '5 × 50" = 250 in (20 ft 10 in net bays; ~22 ft with edge trim). No corner tubes.',
+      '5 × 50" = 250 in (20.8 ft linear width × 4.2 ft canopy depth · 87 sq ft covered).',
     referenceLivePriceJmd: null,
-    referenceLiveNote: 'Open non-habitable linear veranda/screen run: 5 lower bays + 5 uppers + 5 canopy roof bays (requires post bracing for free-standing wind loads).',
+    referenceLiveNote: '5 lower bays + 5 front uppers + 5 canopy roof cassettes (1 row × 5 cols) = 15 cassettes total.',
     walls: {
       front: ['SO', 'GL', 'DR', 'GL', 'LV'],
       right: [],
@@ -432,74 +437,99 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
   },
   hall: {
     id: 'hall',
-    name: 'Hall',
-    subtitle: '7 × 4 bays · 29.2 × 16.7 ft',
+    name: 'Pavilion 6×4',
+    subtitle: '6 × 4 bays · 25.0 × 16.7 ft · 58 cassettes',
     description:
-      'A wide tropical pavilion seven bays long and four bays deep, with one glazed long elevation catching cross-breeze and hill views.',
-    baysX: 7,
+      'An open-span 6 × 4 gathering pavilion (25.0 × 16.7 ft, 417 sq ft) with 6 front bays (GL · GL · DR · GL · LV · SO), full perimeter clerestories, and corrugated zinc roof.',
+    baysX: 6,
     baysZ: 4,
+    allowRotation: true,
     defaultUpperRow: true,
     defaultUpperMode: 'perimeter',
     defaultFloor: 'slab',
     defaultRoof: true,
-    verandaNote: '7 × 50" = 29 ft 2 in long by 4 × 50" = 16 ft 8 in deep.',
+    verandaNote: '6 × 50" = 25.0 ft wide by 4 × 50" = 16.7 ft deep (417 sq ft).',
     referenceLivePriceJmd: null,
-    referenceLiveNote: 'Computed live: 22 lower bays + 22 perimeter uppers + 21 modular roof cassettes (3 rows × 7 cols).',
+    referenceLiveNote: '20 lower bays + 20 perimeter uppers + 18 roof cassettes (3 rows × 6 cols) = 58 cassettes total.',
     walls: {
-      front: ['GL', 'GL', 'DR', 'GL', 'GL', 'LV', 'SO'],
+      front: ['GL', 'GL', 'DR', 'GL', 'LV', 'SO'],
       right: ['SO', 'LV', 'GL', 'SO'],
-      rear: ['SO', 'SO', 'SV', 'SV', 'SO', 'LV', 'SO'],
+      rear: ['SO', 'SV', 'SV', 'SO', 'LV', 'SO'],
       left: ['SO', 'LV', 'SO', 'SO'],
     },
   },
   base: {
     id: 'base',
-    name: 'Base',
-    subtitle: '9 × 7 bays · 37.5 × 29.2 ft (40 ft span fit)',
+    name: 'Residence 9×6',
+    subtitle: '9 × 6 bays · 37.5 × 25.0 ft · 96 cassettes',
     description:
-      'The flagship Jack’s Hill family residence sized for a 40-foot span—nine bays across the front by seven bays deep with full clerestory light.',
+      'The flagship 9 × 6 single-story family residence (37.5 × 25.0 ft, 938 sq ft)—9 front bays (3 SO · GL · DR · GL · 3 LV) by 6 side bays deep beneath 30 level clerestories and 36 zinc roof cassettes.',
     baysX: 9,
-    baysZ: 7,
+    baysZ: 6,
+    allowRotation: true,
     defaultUpperRow: true,
     defaultUpperMode: 'perimeter',
     defaultFloor: 'slab',
     defaultRoof: true,
     verandaNote:
-      '9 × 50" = 37 ft 6 in bay run (fits inside 40 ft slab with 15 in clearance per side).',
+      '9 × 50" = 37.5 ft wide by 6 × 50" = 25.0 ft deep (938 sq ft; fits inside a 40 ft slab with 15 in clearance per side).',
     referenceLivePriceJmd: null,
-    referenceLiveNote: 'Computed live: 32 lower bays + 32 perimeter uppers + 36 modular roof cassettes (4 rows × 9 cols) = 100 cassettes ex-slab.',
+    referenceLiveNote: '30 lower bays + 30 perimeter uppers + 36 roof cassettes (4 rows × 9 cols) = 96 cassettes total.',
     walls: {
       front: ['SO', 'SO', 'SO', 'GL', 'DR', 'GL', 'LV', 'LV', 'LV'],
-      right: ['SO', 'LV', 'SO', 'GL', 'LV', 'SO', 'SO'],
+      right: ['SO', 'LV', 'SO', 'GL', 'LV', 'SO'],
       rear: ['SO', 'SO', 'SV', 'SV', 'DR', 'SV', 'SV', 'SO', 'SO'],
-      left: ['SO', 'LV', 'GL', 'SO', 'LV', 'SO', 'SO'],
+      left: ['SO', 'LV', 'GL', 'SO', 'LV', 'SO'],
     },
   },
   'square-40': {
     id: 'square-40',
-    name: '40 × 40 Square',
-    subtitle: '9 × 9 bays · 37.5 × 37.5 ft (40 ft curb)',
+    name: 'Estate 8×9',
+    subtitle: '8 × 9 bays · 33.3 × 37.5 ft · 108 cassettes',
     description:
-      'The reconciled 40′ × 40′ single-story square timber-cassette residence: nine uniform 50-inch bays per facade with a strictly level perimeter clerestory.',
-    baysX: 9,
+      'The largest single-story 8 × 9 timber-cassette residence (33.3 × 37.5 ft, 1,250 sq ft)—8 front bays (SO · LV · SO · DR · GL · GL · LV · SO) by 9 bays deep inside a 40 × 40 ft curb.',
+    baysX: 8,
     baysZ: 9,
+    allowRotation: true,
     defaultUpperRow: true,
     defaultUpperMode: 'perimeter',
     defaultFloor: 'block-curb',
     defaultRoof: true,
     verandaNote:
-      '9 uniform 50" bays per side = 37 ft 6 in bay grid inside a 40′ × 40′ concrete block curb & gravel apron.',
+      '8 × 50" = 33.3 ft wide by 9 × 50" = 37.5 ft deep (1,250 sq ft inside a 40 × 40 ft perimeter curb).',
     referenceLivePriceJmd: null,
     referenceLiveNote:
-      'Master Prompt true 9 × 9 bay square configuration (50% solid / 25% louvers / 25% glazing & doors).',
+      '34 lower bays + 34 perimeter uppers + 40 roof cassettes (5 rows × 8 cols) = 108 cassettes total.',
     walls: {
-      front: ['SO', 'LV', 'SO', 'SO', 'DR', 'GL', 'GL', 'LV', 'SO'],
+      front: ['SO', 'LV', 'SO', 'DR', 'GL', 'GL', 'LV', 'SO'],
       right: ['SO', 'LV', 'GL', 'SO', 'LV', 'SO', 'GL', 'LV', 'SO'],
-      rear: ['SO', 'SO', 'LV', 'SV', 'DR', 'SV', 'LV', 'SO', 'SO'],
-      left: ['SO', 'GL', 'SO', 'LV', 'SO', 'SO', 'GL', 'LV', 'SO'],
+      rear: ['SO', 'SO', 'LV', 'SV', 'DR', 'SV', 'SO', 'SO'],
+      left: ['SO', 'GL', 'SO', 'LV', 'SO', 'LV', 'GL', 'LV', 'SO'],
     },
   },
 };
+
+/**
+ * Returns whether interactive multi-angle rotation is enabled for a preset.
+ * All presets support full multi-angle rotation.
+ */
+export function isPresetRotationAllowed(presetId: PresetId): boolean {
+  return HOUSE_PRESETS[presetId]?.allowRotation !== false;
+}
+
+/**
+ * Returns every canonical preset that uses (or accepts) the specified cassette module code.
+ */
+export function getCompatiblePresetsForPiece(code: PieceCode): PresetId[] {
+  if (code === 'FL') {
+    return ['mini', 'hall', 'base', 'square-40'];
+  }
+  if (code === 'UP' || code === 'RF') {
+    return ['front', 'mini', 'hall', 'base', 'square-40'];
+  }
+  // All 5 lower wall bays (SO, GL, LV, DR, SV) hot-swap across every preset including One Piece
+  return ['one-piece', 'front', 'mini', 'hall', 'base', 'square-40'];
+}
 
 export interface ConfigState {
   specSystem: SpecSystemId;
@@ -912,8 +942,9 @@ export function computeHouseMetrics(
   overrides?: PricingOverrides,
 ): HouseMetrics {
   const preset = HOUSE_PRESETS[config.presetId];
-  const baysX = config.walls.front.length;
-  const baysZ = config.walls.right.length;
+  const isOnePiece = config.presetId === 'one-piece';
+  const baysX = isOnePiece ? 1 : config.walls.front.length;
+  const baysZ = isOnePiece ? 0 : config.walls.right.length;
   const lowerHeightIn = config.specSystem === 'locked-timber' ? 90 : 98;
   const getPrice = (code: PieceCode) =>
     overrides?.piecePrices?.[code] ?? PIECE_CATALOGUE[code].priceJmd;
@@ -921,11 +952,11 @@ export function computeHouseMetrics(
     typeof overrides?.taxRatePct === 'number' ? Math.max(0, overrides.taxRatePct) / 100 : 0.15;
 
   const frontSpanIn = baysX * BAY_WIDTH_IN;
-  const depthSpanIn = baysZ > 0 ? baysZ * BAY_WIDTH_IN : BAY_WIDTH_IN;
+  // One Piece is a standalone 3.5"-thick panel: zero building depth and zero building footprint.
+  const depthSpanIn = isOnePiece ? 0 : baysZ > 0 ? baysZ * BAY_WIDTH_IN : BAY_WIDTH_IN;
   const frontSpanFt = Number((frontSpanIn / 12).toFixed(2));
-  const depthSpanFt = Number((depthSpanIn / 12).toFixed(2));
-  // Compute footprint directly from exact inches (no intermediate rounding drift)
-  const footprintSqFt = Math.round((frontSpanIn * depthSpanIn) / 144);
+  const depthSpanFt = isOnePiece ? 0 : Number((depthSpanIn / 12).toFixed(2));
+  const footprintSqFt = isOnePiece ? 0 : Math.round((frontSpanIn * depthSpanIn) / 144);
 
   const countsByWallType: Record<WallBayType, number> = {
     SO: 0,
@@ -935,11 +966,16 @@ export function computeHouseMetrics(
     SV: 0,
   };
 
-  (['front', 'right', 'rear', 'left'] as WallSide[]).forEach((side) => {
-    for (const bay of config.walls[side]) {
-      countsByWallType[bay] += 1;
-    }
-  });
+  if (isOnePiece) {
+    const unitType = config.walls.front[0] ?? 'SO';
+    countsByWallType[unitType] = 1;
+  } else {
+    (['front', 'right', 'rear', 'left'] as WallSide[]).forEach((side) => {
+      for (const bay of config.walls[side]) {
+        countsByWallType[bay] += 1;
+      }
+    });
+  }
 
   const wallBayCount =
     countsByWallType.SO +
@@ -949,7 +985,7 @@ export function computeHouseMetrics(
     countsByWallType.SV;
 
   let upperCassetteCount = 0;
-  if (config.upperRow) {
+  if (!isOnePiece && config.upperRow) {
     if (preset.isOpenRun || baysZ === 0) {
       upperCassetteCount = baysX;
     } else {
@@ -958,16 +994,15 @@ export function computeHouseMetrics(
   }
 
   // Exact plan-area row coverage shared with 3D geometry (90" Locked Timber / 98" Live)
-  const roofRows = computeRoofRows(depthSpanIn, lowerHeightIn);
-  const floorCassetteCount = config.floorType === 'ply-cassettes' ? baysX * roofRows : 0;
+  const roofRows = isOnePiece ? 0 : computeRoofRows(depthSpanIn, lowerHeightIn);
+  const floorCassetteCount =
+    !isOnePiece && config.floorType === 'ply-cassettes' ? baysX * roofRows : 0;
 
-  const roofCassetteCount = config.roofOn ? baysX * roofRows : 0;
+  const roofCassetteCount = !isOnePiece && config.roofOn ? baysX * roofRows : 0;
 
-  const interiorSegments = getInteriorPartitionSegments(
-    config.interiorLayout,
-    baysX,
-    baysZ,
-  );
+  const interiorSegments = isOnePiece
+    ? []
+    : getInteriorPartitionSegments(config.interiorLayout, baysX, baysZ);
   const interiorCounts: Record<WallBayType, number> = {
     SO: 0,
     GL: 0,
@@ -1095,7 +1130,7 @@ export function computeHouseMetrics(
     });
   }
 
-  if (config.roofOn) {
+  if (!isOnePiece && config.roofOn) {
     // Standard 10 ft Jamaican hardware length matching jamaicaMarketPricing.ts (qtyPerBaseHouse: 4)
     const gutterSticks = Math.max(1, Math.ceil(frontSpanFt / 10));
     const gutterHardwareJmd =
@@ -1120,7 +1155,7 @@ export function computeHouseMetrics(
   );
 
   let allowancesSubtotalJmd = 0;
-  if (config.allowances.includeFoundation) {
+  if (!isOnePiece && config.allowances.includeFoundation) {
     const rate = config.floorType === 'block-curb' ? 340 : 520;
     const cost = Math.max(45000, Math.round(footprintSqFt * rate));
     allowancesSubtotalJmd += cost;
@@ -1184,7 +1219,7 @@ export function computeHouseMetrics(
     roofCassetteCount * PIECE_CATALOGUE.RF.weightLbs +
     interiorWeightLbs;
 
-  const activeNormUppers = config.upperRow
+  const activeNormUppers = !isOnePiece && config.upperRow
     ? normalizeUpperWalls(config.walls, config.upperWalls)
     : null;
   const activeUpperList = activeNormUppers
@@ -1396,6 +1431,10 @@ export function generateFloorplanDxf(config: ConfigState, metrics: HouseMetrics)
   }
 
   // Title annotation
+  const dimText =
+    config.presetId === 'one-piece'
+      ? `STANDALONE PANEL (${metrics.frontSpanIn} IN W x ${metrics.lowerHeightIn} IN H x ${CASSETTE_DEPTH_IN} IN D · 0 SQ FT BUILDING FOOTPRINT)`
+      : `${metrics.baysX}x${metrics.baysZ} BAYS (${metrics.frontSpanIn}x${metrics.depthSpanIn} IN)`;
   lines.push(
     '0',
     'TEXT',
@@ -1410,7 +1449,7 @@ export function generateFloorplanDxf(config: ConfigState, metrics: HouseMetrics)
     '40',
     '8.0',
     '1',
-    `JACKS HILL ${HOUSE_PRESETS[config.presetId].name.toUpperCase()} - ${metrics.baysX}x${metrics.baysZ} BAYS (${metrics.frontSpanIn}x${metrics.depthSpanIn} IN)`,
+    `JACKS HILL ${HOUSE_PRESETS[config.presetId].name.toUpperCase()} - ${dimText}`,
   );
 
   lines.push('0', 'ENDSEC', '0', 'EOF');
@@ -1421,27 +1460,3 @@ export function formatJmd(amount: number): string {
   return `J$${Math.round(amount).toLocaleString('en-US')}`;
 }
 
-export interface PromptGeneratorOptions {
-  shape: string;
-  dimensions: string;
-  baysPerFacade: number;
-  solidPct: number;
-  louverPct: number;
-  glazingPct: number;
-  specSystem: SpecSystemId;
-  imageCount: number;
-}
-
-export function buildMasterPrompt(opts: PromptGeneratorOptions): string {
-  const heightLabel = opts.specSystem === 'locked-timber' ? '50" × 90"' : '50" × 98"';
-  const cornerClause =
-    opts.specSystem === 'locked-timber'
-      ? 'zero face bolts, and zero metal superstructure or steel corner columns'
-      : 'zero face bolts, with 3-inch Greenwood metal square tubes at outer corners and a mono-slope zinc roof draining to a rear gutter';
-  const roofClause =
-    opts.specSystem === 'locked-timber'
-      ? 'zinc-topped flat modular roof cassettes with separate slope/timber frieze and tight 6" drip overhang'
-      : 'mono-slope corrugated zinc roof cassettes above the short upper row with rear 6" half-round galvanized gutter';
-
-  return `Generate a ${opts.imageCount}-image progression album of a ${opts.shape} single-story timber-cassette house (${opts.dimensions}, ${opts.baysPerFacade} uniform bays wide along each main facade) on a lush Jamaican hillside: Stage 1 Construction in crisp morning sunlight (slightly elevated 3/4 view showing distant coastal haze, builders on timber scaffolding capping roof cassettes with zinc sheets, timber stacks on compacted gravel), Stage 2 Moving In in warm afternoon light (open dark-anodized inset doors, pickup truck on gravel apron, rolled rugs and chairs carried across threshold), Stage 3 Living & Enjoying at golden hour/blue-hour dusk (warm interior glow through glazing and level clerestory, rattan/timber furnishings, palms and evening courtyard gathering). Enforce uniform ${heightLabel} lower cassettes (${opts.solidPct}% oiled cedar plywood, ${opts.louverPct}% horizontal cedar louvers, ${opts.glazingPct}% clear glazing + inset doors), strictly level 26" × 50" upper clerestory cassettes, ${roofClause}, 1/2" routed 2×4 compression frames, concealed side-to-side edge bolting, continuous vertical 2×4 load paths onto a concrete block perimeter curb on gravel, ${cornerClause}. No loft, no second story, no tapered wall cassettes, no text or watermarks.`;
-}

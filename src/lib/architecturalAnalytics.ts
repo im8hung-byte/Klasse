@@ -70,6 +70,8 @@ export interface StructureComparisonRow {
   floorAreaSqFt: number;
   totalCassettes: number;
   wallCassettes: number;
+  upperCassettes: number;
+  roofCassettes: number;
   totalWeightLbs: number;
   flatbedLoads: number;
   crewDays: number;
@@ -86,31 +88,31 @@ const LBS_TO_KG = 0.453592;
 export const CATALOGUE_STARTER_KITS: CatalogueStarterKit[] = [
   {
     id: 'kit-privacy-fence',
-    name: '4-Bay Hillside Privacy Fence',
-    tagline: 'Starter solid cedar run that later unbolts into a rear studio wall.',
-    spanLabel: '16.7 ft linear · 4× SO',
-    items: { SO: 4 },
+    name: '6-Bay Privacy Fence Kit',
+    tagline: 'Six solid cedar wall modules bolted flush on a concrete curb; later unbolts into house walls.',
+    spanLabel: '25.0 ft linear · 6× SO',
+    items: { SO: 6 },
   },
   {
     id: 'kit-veranda-deck',
-    name: 'Veranda Deck + Breeze Screen',
-    tagline: 'Structural 3/4" ply deck cassettes paired with horizontal cedar louvers.',
-    spanLabel: '16.7 × 8.3 ft · 4× FL + 4× LV',
-    items: { FL: 4, LV: 4 },
+    name: 'Veranda Deck Kit',
+    tagline: 'Structural 3/4" ply deck cassettes paired with horizontal oiled-cedar louver windbreaks.',
+    spanLabel: '16.7 × 8.3 ft · 8× FL + 4× LV',
+    items: { FL: 8, LV: 4 },
   },
   {
     id: 'kit-daylight-upgrade',
     name: 'Daylight & Entry Swap Pack',
-    tagline: 'Upgrade solid bays to clear 10mm glass, flush cedar door, and clerestory.',
+    tagline: 'Upgrade solid bays to clear 10mm glass, flush cedar door, and matching clerestories.',
     spanLabel: '3-Bay Facade Upgrade · 2× GL + 1× DR + 3× UP',
     items: { GL: 2, DR: 1, UP: 3 },
   },
   {
     id: 'kit-mini-wall-shell',
-    name: 'Mini 4×3 Perimeter Wall Shell',
-    tagline: 'All 14 lower cassettes for a 20×20 veranda studio (add roof & curb later).',
-    spanLabel: '16.7 × 12.5 ft · 8× SO + 3× GL + 2× LV + 1× DR',
-    items: { SO: 8, GL: 3, LV: 2, DR: 1 },
+    name: 'Studio 4×3 Perimeter Wall Shell',
+    tagline: 'All 14 lower cassettes for Studio 4×3 (16.7 × 12.5 ft; add 14 UP + 8 RF later).',
+    spanLabel: '16.7 × 12.5 ft · 7× SO + 3× GL + 2× LV + 1× DR + 1× SV',
+    items: { SO: 7, GL: 3, LV: 2, DR: 1, SV: 1 },
   },
 ];
 
@@ -310,6 +312,8 @@ export function buildStructureComparisonMatrix(
       floorAreaSqFt: Math.round(metrics.footprintSqFt),
       totalCassettes: metrics.totalCassettes,
       wallCassettes: metrics.wallBayCount,
+      upperCassettes: metrics.upperCassetteCount,
+      roofCassettes: metrics.roofCassetteCount,
       totalWeightLbs: perf.totalWeightLbs,
       flatbedLoads: perf.flatbedLoads,
       crewDays: perf.estimatedCrewDays,

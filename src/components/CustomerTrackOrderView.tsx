@@ -479,7 +479,7 @@ export function CustomerTrackOrderView({
               Haven’t configured your house yet?
             </h2>
             <p className="text-sm text-[#5F6368] leading-relaxed">
-              Design your bay layout in our interactive 3D Studio or select individual oiled-cedar cassettes from the Index. Submitting a specification immediately generates a tracking reference linked to {siteSettings.millName}.
+              Explore photographic multi-angle views and configure your bay layout in Reality Studio, or select individual oiled-cedar cassettes from the Index. Submitting a specification immediately generates a tracking reference linked to {siteSettings.millName}.
             </p>
             <div className="pt-2">
               <button
@@ -487,7 +487,7 @@ export function CustomerTrackOrderView({
                 onClick={onOpenBuilder}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] transition-colors cursor-pointer"
               >
-                Launch 3D Studio
+                Open Reality Studio
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>

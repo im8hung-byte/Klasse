@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -23,7 +24,18 @@ export interface SqlAdapter {
   get<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | null>;
   run(sql: string, params?: unknown[]): Promise<{ changes: number }>;
   exec(sql: string): Promise<void>;
+  transaction<T>(fn: (tx: SqlAdapter) => Promise<T>): Promise<T>;
   close(): Promise<void>;
+}
+
+/**
+ * Acquires a transaction-scoped PostgreSQL advisory lock inside `tx`.
+ * Safe no-op on SQLite (which serializes write transactions automatically).
+ */
+export async function acquireAdvisoryLock(tx: SqlAdapter, lockKey: number): Promise<void> {
+  if (tx.dialect === 'postgres') {
+    await tx.get('SELECT pg_advisory_xact_lock(?)', [Math.trunc(lockKey)]);
+  }
 }
 
 /**
@@ -114,6 +126,44 @@ function createPostgresAdapter(connectionString: string): SqlAdapter {
     async exec(sql: string): Promise<void> {
       await execWithSslFallback((p) => p.query(sql));
     },
+    async transaction<T>(fn: (tx: SqlAdapter) => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      const txAdapter: SqlAdapter = {
+        dialect: 'postgres',
+        async query<R = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<R[]> {
+          const res = await client.query(convertPlaceholdersToPg(sql), params);
+          return res.rows as R[];
+        },
+        async get<R = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<R | null> {
+          const res = await client.query(convertPlaceholdersToPg(sql), params);
+          return (res.rows[0] as R | undefined) ?? null;
+        },
+        async run(sql: string, params: unknown[] = []): Promise<{ changes: number }> {
+          const res = await client.query(convertPlaceholdersToPg(sql), params);
+          return { changes: res.rowCount ?? 0 };
+        },
+        async exec(sql: string): Promise<void> {
+          await client.query(sql);
+        },
+        async transaction<R>(nested: (inner: SqlAdapter) => Promise<R>): Promise<R> {
+          return nested(txAdapter);
+        },
+        async close(): Promise<void> {
+          // Released by outer transaction scope
+        },
+      };
+      try {
+        await client.query('BEGIN');
+        const result = await fn(txAdapter);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
     async close(): Promise<void> {
       await pool.end();
     },
@@ -146,6 +196,45 @@ function createSqliteAdapter(dbPath: string): SqlAdapter {
     },
     async exec(sql: string): Promise<void> {
       sqlite.exec(sql);
+    },
+    async transaction<T>(fn: (tx: SqlAdapter) => Promise<T>): Promise<T> {
+      // Queue nested/concurrent async work safely inside one SQLite IMMEDIATE transaction
+      sqlite.exec('BEGIN IMMEDIATE');
+      const txAdapter: SqlAdapter = {
+        dialect: 'sqlite',
+        async query<R = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<R[]> {
+          return sqlite.prepare(sql).all(...params) as R[];
+        },
+        async get<R = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<R | null> {
+          const row = sqlite.prepare(sql).get(...params) as R | undefined;
+          return row ?? null;
+        },
+        async run(sql: string, params: unknown[] = []): Promise<{ changes: number }> {
+          const info = sqlite.prepare(sql).run(...params);
+          return { changes: info.changes };
+        },
+        async exec(sql: string): Promise<void> {
+          sqlite.exec(sql);
+        },
+        async transaction<R>(nested: (inner: SqlAdapter) => Promise<R>): Promise<R> {
+          return nested(txAdapter);
+        },
+        async close(): Promise<void> {
+          // Managed by outer adapter
+        },
+      };
+      try {
+        const result = await fn(txAdapter);
+        sqlite.exec('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          sqlite.exec('ROLLBACK');
+        } catch {
+          // Ignore rollback errors if connection already reset
+        }
+        throw err;
+      }
     },
     async close(): Promise<void> {
       sqlite.close();
@@ -508,7 +597,8 @@ export async function initDatabaseSchema(
       stage TEXT NOT NULL,
       assembly_pct INTEGER NOT NULL DEFAULT 15,
       invoice_paid_count INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'Pending Review'
+      status TEXT NOT NULL DEFAULT 'Pending Review',
+      user_id INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS factory_batches (
@@ -598,9 +688,59 @@ export async function initDatabaseSchema(
       best_supplier_moq TEXT NOT NULL,
       lead_time_days INTEGER NOT NULL,
       market_note TEXT NOT NULL,
+      price_source TEXT NOT NULL DEFAULT 'estimated',
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS customer_projects (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      preset_id TEXT NOT NULL,
+      spec_system TEXT NOT NULL,
+      config_json TEXT NOT NULL,
+      metrics_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Draft',
+      notes TEXT NOT NULL DEFAULT '',
+      share_token TEXT NOT NULL UNIQUE,
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id ${idCol},
+      actor_user_id INTEGER,
+      actor_email TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      resource_type TEXT NOT NULL,
+      resource_id TEXT NOT NULL DEFAULT '',
+      detail_json TEXT NOT NULL DEFAULT '{}',
+      ip_hash TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key_hash TEXT NOT NULL,
+      bucket TEXT NOT NULL,
+      window_start BIGINT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (key_hash, bucket, window_start)
+    );
   `);
+
+  // Safe idempotent column migrations for existing databases
+  try {
+    await db.exec('ALTER TABLE orders ADD COLUMN user_id INTEGER');
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.exec("ALTER TABLE jamaica_material_costs ADD COLUMN price_source TEXT NOT NULL DEFAULT 'estimated'");
+  } catch {
+    // Column already exists
+  }
 
   // Seed initial settings if empty
   const existingSetting = await db.get<{ key: string }>(
@@ -691,9 +831,9 @@ export async function initDatabaseSchema(
         'St Andrew',
         '142 Jack’s Hill Rd, St. Andrew',
         'house',
-        'Base · 9×7 Bays (50×90 Locked Timber)',
-        100,
-        2197147,
+        'Residence 9×6 · 9×6 Bays (50×90 Locked Timber)',
+        96,
+        2125003,
         'Concrete slab cured; two-person track carry 120m from road.',
         'Mill Fabrication',
         65,
@@ -708,9 +848,9 @@ export async function initDatabaseSchema(
         'Portland',
         'Long Bay Ridge, Portland',
         'house',
-        'Hall · 7×4 Bays (50×90 Locked Timber)',
-        65,
-        1467597,
+        'Pavilion 6×4 · 6×4 Bays (50×90 Locked Timber)',
+        58,
+        1306119,
         'Stepped concrete block curb verified level; coastal hurricane tie-downs requested.',
         'Dispatch',
         85,
@@ -733,13 +873,13 @@ export async function initDatabaseSchema(
     const seedBatches = [
       [
         'JH-04A',
-        'Base (100 pcs · 9×7 Bays)',
+        'Residence 9×6 (96 pcs · 9×6 Bays)',
         'JH-8842',
         'Mark Harrison',
         'St Andrew',
         'bay-01',
-        100,
-        2197147,
+        96,
+        2125003,
         84,
         'In Progress',
         'Shift A',
@@ -750,13 +890,13 @@ export async function initDatabaseSchema(
       ],
       [
         'JH-11C',
-        'Hall (65 pcs · 7×4 Bays)',
+        'Pavilion 6×4 (58 pcs · 6×4 Bays)',
         'JH-8839',
         'Devon Campbell',
         'Portland',
         'bay-02',
-        65,
-        1467597,
+        58,
+        1306119,
         62,
         'In Progress',
         'Shift A',
@@ -767,7 +907,7 @@ export async function initDatabaseSchema(
       ],
       [
         'JH-19B',
-        'Mini (14 wall / 36 total)',
+        'Studio 4×3 (36 pcs · 4×3 Bays)',
         'JH-8835',
         'Nadine Reid',
         'St Ann',
@@ -784,7 +924,7 @@ export async function initDatabaseSchema(
       ],
       [
         'JH-204',
-        'Front Pavilion (15 pcs · 5 Bays)',
+        'Veranda 5×0 (15 pcs · 5×0 Bays)',
         'JH-8828',
         'Alastair Clarke',
         'Manchester',
@@ -818,7 +958,7 @@ export async function initDatabaseSchema(
         'coordinator',
         'Sarah Vance · Project Coordinator',
         '09:15',
-        'Good morning Mark — your 32 lower wall cassettes, 32 clerestories, and 36 roof cassettes passed Bay 02 groove tolerance check (0.502 in). Ready for edge-bolt prep tomorrow.',
+        'Good morning Mark — your 30 lower wall cassettes, 30 clerestories, and 36 roof cassettes passed Bay 02 groove tolerance check (0.502 in). Ready for edge-bolt prep tomorrow.',
         '2026-12-26T09:15:00Z',
       ],
       [
@@ -843,31 +983,342 @@ export async function initDatabaseSchema(
 
   // Reconcile exact legacy demo seed rows in pre-existing databases without touching user data
   await db.run(
-    `UPDATE orders SET summary_title = 'Base · 9×7 Bays (50×90 Locked Timber)', cassette_count = 100, total_jmd = 2197147
-     WHERE id = 'JH-8842' AND total_jmd IN (2658660, 2193257)`,
+    `UPDATE orders SET summary_title = 'Residence 9×6 · 9×6 Bays (50×90 Locked Timber)', cassette_count = 96, total_jmd = 2125003
+     WHERE id = 'JH-8842' AND (total_jmd IN (2658660, 2193257, 2197147) OR summary_title LIKE 'Base%')`,
   );
   await db.run(
-    `UPDATE orders SET cassette_count = 65, total_jmd = 1467597
-     WHERE id = 'JH-8839' AND total_jmd = 1532944`,
+    `UPDATE orders SET summary_title = 'Pavilion 6×4 · 6×4 Bays (50×90 Locked Timber)', cassette_count = 58, total_jmd = 1306119
+     WHERE id = 'JH-8839' AND (total_jmd IN (1532944, 1467597) OR summary_title LIKE 'Hall%')`,
   );
   await db.run(
-    `UPDATE factory_batches SET title = 'Base (100 pcs · 9×7 Bays)', cassette_count = 100, estimated_jmd = 2197147
-     WHERE id = 'JH-04A' AND estimated_jmd IN (2658660, 2193257)`,
+    `UPDATE factory_batches SET title = 'Residence 9×6 (96 pcs · 9×6 Bays)', cassette_count = 96, estimated_jmd = 2125003
+     WHERE id = 'JH-04A' AND (estimated_jmd IN (2658660, 2193257, 2197147) OR title LIKE 'Base%')`,
   );
   await db.run(
-    `UPDATE factory_batches SET title = 'Hall (65 pcs · 7×4 Bays)', cassette_count = 65, estimated_jmd = 1467597
-     WHERE id = 'JH-11C' AND estimated_jmd = 1532944`,
+    `UPDATE factory_batches SET title = 'Pavilion 6×4 (58 pcs · 6×4 Bays)', cassette_count = 58, estimated_jmd = 1306119
+     WHERE id = 'JH-11C' AND (estimated_jmd IN (1532944, 1467597) OR title LIKE 'Hall%')`,
   );
   await db.run(
-    `UPDATE factory_batches SET title = 'Mini (14 wall / 36 total)', cassette_count = 36, estimated_jmd = 828743
-     WHERE id = 'JH-19B' AND estimated_jmd = 830578`,
+    `UPDATE factory_batches SET title = 'Studio 4×3 (36 pcs · 4×3 Bays)', cassette_count = 36, estimated_jmd = 828743
+     WHERE id = 'JH-19B' AND (estimated_jmd = 830578 OR title LIKE 'Mini%')`,
   );
   await db.run(
-    `UPDATE factory_batches SET title = 'Front Pavilion (15 pcs · 5 Bays)', cassette_count = 15, estimated_jmd = 407932
-     WHERE id = 'JH-204' AND estimated_jmd IN (412032, 404042)`,
+    `UPDATE factory_batches SET title = 'Veranda 5×0 (15 pcs · 5×0 Bays)', cassette_count = 15, estimated_jmd = 407932
+     WHERE id = 'JH-204' AND (estimated_jmd IN (412032, 404042) OR title LIKE 'Front%')`,
   );
   await db.run(
-    `UPDATE messages SET body = 'Good morning Mark — your 32 lower wall cassettes, 32 clerestories, and 36 roof cassettes passed Bay 02 groove tolerance check (0.502 in). Ready for edge-bolt prep tomorrow.'
-     WHERE id = 'msg-1' AND body LIKE '%38 wall cassettes%'`,
+    `UPDATE messages SET body = 'Good morning Mark — your 30 lower wall cassettes, 30 clerestories, and 36 roof cassettes passed Bay 02 groove tolerance check (0.502 in). Ready for edge-bolt prep tomorrow.'
+     WHERE id = 'msg-1' AND (body LIKE '%38 wall cassettes%' OR body LIKE '%32 lower wall cassettes%')`,
   );
+}
+
+export interface AuditLogInput {
+  actorUserId?: number | null;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  resourceType: string;
+  resourceId?: string;
+  detail?: Record<string, unknown>;
+  clientIp?: string;
+}
+
+export async function writeAuditLog(db: SqlAdapter, entry: AuditLogInput): Promise<void> {
+  try {
+    const ipHash = entry.clientIp
+      ? crypto.createHash('sha256').update(entry.clientIp).digest('hex').slice(0, 16)
+      : '';
+    await db.run(
+      `INSERT INTO audit_logs (
+        actor_user_id, actor_email, actor_role, action, resource_type, resource_id, detail_json, ip_hash, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        entry.actorUserId ?? null,
+        entry.actorEmail.slice(0, 160),
+        entry.actorRole.slice(0, 32),
+        entry.action.slice(0, 80),
+        entry.resourceType.slice(0, 60),
+        (entry.resourceId ?? '').slice(0, 80),
+        JSON.stringify(entry.detail ?? {}).slice(0, 2000),
+        ipHash,
+        new Date().toISOString(),
+      ],
+    );
+  } catch {
+    // Audit log failures should never break primary business operations
+  }
+}
+
+export interface DatabaseBackupPayload {
+  schemaVersion: number;
+  exportedAt: string;
+  dialect: SqlDialect;
+  tables: {
+    factory_settings: Record<string, unknown>[];
+    orders: Record<string, unknown>[];
+    factory_batches: Record<string, unknown>[];
+    inventory_items: Record<string, unknown>[];
+    messages: Record<string, unknown>[];
+    jamaica_material_costs: Record<string, unknown>[];
+    customer_projects: Record<string, unknown>[];
+  };
+  rowCounts: Record<string, number>;
+  checksumSha256: string;
+}
+
+function computeBackupChecksum(tables: DatabaseBackupPayload['tables']): string {
+  return crypto.createHash('sha256').update(JSON.stringify(tables)).digest('hex');
+}
+
+export async function exportDatabaseBackup(db: SqlAdapter): Promise<DatabaseBackupPayload> {
+  const [
+    factory_settings,
+    orders,
+    factory_batches,
+    inventory_items,
+    messages,
+    jamaica_material_costs,
+    customer_projects,
+  ] = await Promise.all([
+    db.query<Record<string, unknown>>('SELECT key, value FROM factory_settings ORDER BY key ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM orders ORDER BY created_at ASC, id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM factory_batches ORDER BY created_at ASC, id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM inventory_items ORDER BY id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM messages ORDER BY created_at ASC, id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM jamaica_material_costs ORDER BY id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM customer_projects ORDER BY created_at ASC, id ASC'),
+  ]);
+
+  // Exclude one-time setup secrets from exported backups
+  const safeSettings = factory_settings.filter(
+    (s) => !String(s.key ?? '').startsWith('one_time_setup_'),
+  );
+
+  const tables = {
+    factory_settings: safeSettings,
+    orders,
+    factory_batches,
+    inventory_items,
+    messages,
+    jamaica_material_costs,
+    customer_projects,
+  };
+
+  const rowCounts: Record<string, number> = {
+    factory_settings: safeSettings.length,
+    orders: orders.length,
+    factory_batches: factory_batches.length,
+    inventory_items: inventory_items.length,
+    messages: messages.length,
+    jamaica_material_costs: jamaica_material_costs.length,
+    customer_projects: customer_projects.length,
+  };
+
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    dialect: db.dialect,
+    tables,
+    rowCounts,
+    checksumSha256: computeBackupChecksum(tables),
+  };
+}
+
+export async function restoreDatabaseBackup(
+  db: SqlAdapter,
+  backup: DatabaseBackupPayload,
+): Promise<{ restoredCounts: Record<string, number> }> {
+  if (!backup || backup.schemaVersion !== 1 || !backup.tables || typeof backup.tables !== 'object') {
+    throw new Error('Invalid backup archive format or unsupported schema version.');
+  }
+
+  const expectedChecksum = computeBackupChecksum(backup.tables);
+  if (backup.checksumSha256 !== expectedChecksum) {
+    throw new Error('Backup integrity check failed: SHA-256 checksum mismatch.');
+  }
+
+  const {
+    factory_settings = [],
+    orders = [],
+    factory_batches = [],
+    inventory_items = [],
+    messages = [],
+    jamaica_material_costs = [],
+    customer_projects = [],
+  } = backup.tables;
+
+  await db.transaction(async (tx) => {
+    await tx.run('DELETE FROM messages');
+    await tx.run('DELETE FROM factory_batches');
+    await tx.run('DELETE FROM orders');
+    await tx.run('DELETE FROM inventory_items');
+    await tx.run('DELETE FROM jamaica_material_costs');
+    await tx.run('DELETE FROM customer_projects');
+    await tx.run("DELETE FROM factory_settings WHERE key NOT LIKE 'one_time_setup_%'");
+
+    for (const s of factory_settings) {
+      const k = String(s.key ?? '');
+      if (!k || k.startsWith('one_time_setup_')) continue;
+      await tx.run(
+        `INSERT INTO factory_settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        [k, String(s.value ?? '')],
+      );
+    }
+
+    for (const o of orders) {
+      await tx.run(
+        `INSERT INTO orders (
+          id, created_at, client_name, email, parish, site_address, mode,
+          summary_title, cassette_count, total_jmd, notes, stage,
+          assembly_pct, invoice_paid_count, status, user_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(o.id),
+          String(o.created_at),
+          String(o.client_name),
+          String(o.email),
+          String(o.parish),
+          String(o.site_address),
+          String(o.mode),
+          String(o.summary_title),
+          Number(o.cassette_count),
+          Number(o.total_jmd),
+          String(o.notes ?? ''),
+          String(o.stage ?? 'Deposit Settled'),
+          Number(o.assembly_pct ?? 10),
+          Number(o.invoice_paid_count ?? 0),
+          String(o.status ?? 'Pending Review'),
+          o.user_id != null ? Number(o.user_id) : null,
+        ],
+      );
+    }
+
+    for (const b of factory_batches) {
+      await tx.run(
+        `INSERT INTO factory_batches (
+          id, title, project_ref, client_name, parish, bay, cassette_count,
+          estimated_jmd, progress_pct, status, shift, start_hour, end_hour, carrier, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(b.id),
+          String(b.title),
+          String(b.project_ref),
+          String(b.client_name),
+          String(b.parish),
+          String(b.bay),
+          Number(b.cassette_count),
+          Number(b.estimated_jmd),
+          Number(b.progress_pct),
+          String(b.status),
+          String(b.shift),
+          Number(b.start_hour),
+          Number(b.end_hour),
+          String(b.carrier),
+          String(b.created_at),
+        ],
+      );
+    }
+
+    for (const i of inventory_items) {
+      await tx.run(
+        `INSERT INTO inventory_items (id, name, unit, on_hand_qty, required_qty, reorder_threshold, bay)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(i.id),
+          String(i.name),
+          String(i.unit),
+          Number(i.on_hand_qty),
+          Number(i.required_qty),
+          Number(i.reorder_threshold),
+          String(i.bay),
+        ],
+      );
+    }
+
+    for (const m of messages) {
+      await tx.run(
+        `INSERT INTO messages (id, order_id, sender, author, timestamp, body, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(m.id),
+          String(m.order_id),
+          String(m.sender),
+          String(m.author),
+          String(m.timestamp),
+          String(m.body),
+          String(m.created_at),
+        ],
+      );
+    }
+
+    for (const mat of jamaica_material_costs) {
+      await tx.run(
+        `INSERT INTO jamaica_material_costs (
+          id, sku, name, category, cassette_usage, unit, qty_per_base_house,
+          market_avg_jmd, current_purchase_jmd, current_overhead_jmd, current_supplier,
+          best_supplier, best_supplier_parish, best_purchase_jmd, best_overhead_jmd,
+          best_supplier_moq, lead_time_days, market_note, price_source, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(mat.id),
+          String(mat.sku),
+          String(mat.name),
+          String(mat.category),
+          String(mat.cassette_usage),
+          String(mat.unit),
+          Number(mat.qty_per_base_house),
+          Number(mat.market_avg_jmd),
+          Number(mat.current_purchase_jmd),
+          Number(mat.current_overhead_jmd),
+          String(mat.current_supplier),
+          String(mat.best_supplier),
+          String(mat.best_supplier_parish),
+          Number(mat.best_purchase_jmd),
+          Number(mat.best_overhead_jmd),
+          String(mat.best_supplier_moq),
+          Number(mat.lead_time_days),
+          String(mat.market_note ?? ''),
+          String(mat.price_source ?? 'estimated'),
+          String(mat.updated_at),
+        ],
+      );
+    }
+
+    for (const p of customer_projects) {
+      await tx.run(
+        `INSERT INTO customer_projects (
+          id, user_id, name, preset_id, spec_system, config_json, metrics_json,
+          status, notes, share_token, version, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(p.id),
+          Number(p.user_id),
+          String(p.name),
+          String(p.preset_id),
+          String(p.spec_system),
+          String(p.config_json),
+          String(p.metrics_json),
+          String(p.status ?? 'Draft'),
+          String(p.notes ?? ''),
+          String(p.share_token),
+          Number(p.version ?? 1),
+          String(p.created_at),
+          String(p.updated_at),
+        ],
+      );
+    }
+  });
+
+  return {
+    restoredCounts: {
+      factory_settings: factory_settings.length,
+      orders: orders.length,
+      factory_batches: factory_batches.length,
+      inventory_items: inventory_items.length,
+      messages: messages.length,
+      jamaica_material_costs: jamaica_material_costs.length,
+      customer_projects: customer_projects.length,
+    },
+  };
 }

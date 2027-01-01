@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-export type UserRole = 'admin' | 'staff' | 'setup';
+export type UserRole = 'admin' | 'staff' | 'setup' | 'customer';
 
 export interface SafeUser {
   id: number;

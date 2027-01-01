@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   CheckCircle2,
   ClipboardList,
+  Database,
   Download,
   Factory,
   FileText,
@@ -18,6 +20,7 @@ import {
   Trash2,
   TrendingDown,
   Truck,
+  Upload,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -28,14 +31,28 @@ import {
   generateFactoryCsv,
   generateShippingManifestText,
 } from '../lib/factoryState';
-import { FactoryApiPayload, StaffRole, StaffUser } from '../lib/apiClient';
+import {
+  AuditLogEntry,
+  DatabaseBackupSnapshot,
+  FactoryApiPayload,
+  StaffRole,
+  StaffUser,
+  SystemHealthDetails,
+} from '../lib/apiClient';
 import { JamaicaMaterialItem } from '../lib/jamaicaMarketPricing';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 import { FactoryDigitalTwin3D } from './FactoryDigitalTwin3D';
 import { AdminSiteSettingsPanel } from './AdminSiteSettingsPanel';
 import { AdminJamaicaMaterialsPanel } from './AdminJamaicaMaterialsPanel';
 
-export type StaffSectionTab = 'twin' | 'ops' | 'requisitions' | 'materials' | 'team' | 'settings';
+export type StaffSectionTab =
+  | 'twin'
+  | 'ops'
+  | 'requisitions'
+  | 'materials'
+  | 'team'
+  | 'settings'
+  | 'system';
 
 interface FactoryWorkspaceProps {
   activeSection: StaffSectionTab;
@@ -77,6 +94,10 @@ interface FactoryWorkspaceProps {
   ) => Promise<void>;
   onDeleteMaterial: (materialId: string) => Promise<void>;
   onResetMaterials: () => Promise<void>;
+  onFetchAuditLogs?: () => Promise<AuditLogEntry[]>;
+  onFetchSystemHealth?: () => Promise<SystemHealthDetails>;
+  onDownloadBackup?: () => Promise<DatabaseBackupSnapshot>;
+  onRestoreBackup?: (backup: DatabaseBackupSnapshot) => Promise<{ restoredCounts: Record<string, number> }>;
 }
 
 const ORDER_STAGES = [
@@ -112,12 +133,19 @@ export function FactoryWorkspace({
   onUpdateMaterial,
   onDeleteMaterial,
   onResetMaterials,
+  onFetchAuditLogs,
+  onFetchSystemHealth,
+  onDownloadBackup,
+  onRestoreBackup,
 }: FactoryWorkspaceProps) {
   const [selectedBay, setSelectedBay] = useState<FactoryBayId | 'all'>('all');
   const [shiftFilter, setShiftFilter] = useState<'All' | 'Shift A' | 'Shift B'>('All');
   const [manifestBatch, setManifestBatch] = useState<FactoryBatch | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [systemHealth, setSystemHealth] = useState<SystemHealthDetails | null>(null);
+  const [systemLoading, setSystemLoading] = useState(false);
 
   const [showNewWo, setShowNewWo] = useState(false);
   const [woTitle, setWoTitle] = useState('');
@@ -135,6 +163,30 @@ export function FactoryWorkspace({
   const [staffTitle, setStaffTitle] = useState('CNC & Bay Operator');
   const [staffRole, setStaffRole] = useState<StaffRole>('staff');
   const [staffPassword, setStaffPassword] = useState('');
+
+  const refreshSystemPanel = async () => {
+    if (currentUser.role !== 'admin') return;
+    setSystemLoading(true);
+    setActionError(null);
+    try {
+      const [logs, health] = await Promise.all([
+        onFetchAuditLogs ? onFetchAuditLogs() : Promise.resolve([]),
+        onFetchSystemHealth ? onFetchSystemHealth() : Promise.resolve(null),
+      ]);
+      setAuditLogs(logs);
+      if (health) setSystemHealth(health);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to load system diagnostics.');
+    } finally {
+      setSystemLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSection === 'system' && currentUser.role === 'admin') {
+      void refreshSystemPanel();
+    }
+  }, [activeSection, currentUser.role]);
 
   const activeOrder =
     factoryState.orders.find((o) => o.id === selectedOrderId) ?? factoryState.orders[0];
@@ -370,6 +422,21 @@ export function FactoryWorkspace({
               >
                 <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
                 Site Settings
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-testid="staff-tab-system"
+                aria-selected={activeSection === 'system'}
+                onClick={() => onChangeSection('system')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                  activeSection === 'system'
+                    ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                    : 'text-[#5F6368] hover:text-[#131314]'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                Health &amp; Backup
               </button>
             </>
           )}
@@ -714,7 +781,7 @@ export function FactoryWorkspace({
                     required
                     value={woTitle}
                     onChange={(e) => setWoTitle(e.target.value)}
-                    placeholder="e.g. Mini Studio (14 wall + 12 roof)"
+                    placeholder="e.g. Studio 4×3 (14 lower + 14 upper + 8 roof = 36 pcs)"
                     className="w-full px-3.5 py-2 text-xs rounded-2xl bg-white border border-[#E3E5E2] text-[#131314] focus:outline-none focus:border-[#131314]"
                   />
                 </div>
@@ -1353,6 +1420,199 @@ export function FactoryWorkspace({
       {/* === TAB 6: ADMIN-ONLY SITE SETTINGS === */}
       {activeSection === 'settings' && currentUser.role === 'admin' && (
         <AdminSiteSettingsPanel settings={baseSiteSettings ?? siteSettings} onSave={onSaveSiteSettings} />
+      )}
+
+      {/* === TAB 7: ADMIN-ONLY OPERATIONAL HEALTH, AUDIT LOGS & BACKUP/RESTORE === */}
+      {activeSection === 'system' && currentUser.role === 'admin' && (
+        <div className="space-y-6" data-testid="admin-system-health-panel">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 sm:p-7 shadow-[0_12px_36px_-24px_rgba(19,19,20,0.08)] space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8F5B30]">
+                  Operational Monitoring · Disaster Recovery · Security Audit
+                </p>
+                <h2 className="font-display text-2xl font-semibold text-[#131314] mt-0.5">
+                  System Health, Verified Backups &amp; Audit Trail
+                </h2>
+                <p className="text-xs text-[#5F6368] mt-1 max-w-2xl">
+                  Inspect live SQL database liveness, export SHA-256 verified JSON backups, restore from
+                  saved snapshots transactionally, and audit administrative and client security events.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void refreshSystemPanel()}
+                  disabled={systemLoading}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${systemLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  Refresh Diagnostics
+                </button>
+                {onDownloadBackup && (
+                  <button
+                    type="button"
+                    data-testid="admin-download-backup-btn"
+                    onClick={() =>
+                      void runSafe(async () => {
+                        const snapshot = await onDownloadBackup();
+                        const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+                          type: 'application/json',
+                        });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `modular-cassette-backup-${snapshot.dialect}-${new Date().toISOString().slice(0, 10)}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        await refreshSystemPanel();
+                      }, 'Verified JSON backup snapshot exported (SHA-256 checksum embedded).')
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    Export JSON Backup
+                  </button>
+                )}
+                {onRestoreBackup && (
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium border border-[#E3E5E2] bg-white text-[#131314] hover:border-[#131314] cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Restore JSON Backup</span>
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        await runSafe(async () => {
+                          const text = await file.text();
+                          const parsed = JSON.parse(text) as DatabaseBackupSnapshot;
+                          const result = await onRestoreBackup(parsed);
+                          await refreshSystemPanel();
+                          const summary = Object.entries(result.restoredCounts)
+                            .map(([k, v]) => `${k}: ${v}`)
+                            .join(', ');
+                          setStatusNotice(`Database backup verified & restored (${summary}).`);
+                        });
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+
+            {systemHealth && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+                <div className="rounded-[22px] bg-[#F7F8F7] border border-[#E3E5E2] p-4 space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                    SQL Database Engine
+                  </p>
+                  <p className="font-mono text-lg font-semibold text-[#1F6E43] uppercase">
+                    {systemHealth.dialect} · {systemHealth.status}
+                  </p>
+                  <p className="font-mono text-[11px] text-[#5F6368] tabular-nums">
+                    Live ping: {systemHealth.dbPingMs} ms · Node {systemHealth.nodeVersion}
+                  </p>
+                </div>
+                <div className="rounded-[22px] bg-[#F7F8F7] border border-[#E3E5E2] p-4 space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                    Runtime &amp; Memory
+                  </p>
+                  <p className="font-mono text-lg font-semibold text-[#131314] tabular-nums">
+                    {systemHealth.memoryMb.rss} MB RSS
+                  </p>
+                  <p className="font-mono text-[11px] text-[#5F6368] tabular-nums">
+                    Heap {systemHealth.memoryMb.heapUsed}/{systemHealth.memoryMb.heapTotal} MB · Up {systemHealth.uptimeSec}s
+                  </p>
+                </div>
+                <div className="rounded-[22px] bg-[#F7F8F7] border border-[#E3E5E2] p-4 space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                    Persisted Records
+                  </p>
+                  <p className="font-mono text-lg font-semibold text-[#131314] tabular-nums">
+                    {systemHealth.counts.projects} Projects · {systemHealth.counts.orders} Orders
+                  </p>
+                  <p className="font-mono text-[11px] text-[#5F6368] tabular-nums">
+                    {systemHealth.counts.users} Users · {systemHealth.counts.materials} Materials · {systemHealth.counts.batches} Batches
+                  </p>
+                </div>
+                <div className="rounded-[22px] bg-[#131314] text-[#F2F3F1] p-4 space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#D9A77A]">
+                    Security &amp; Audit
+                  </p>
+                  <p className="font-mono text-lg font-semibold text-white tabular-nums">
+                    {systemHealth.counts.auditLogs} Audit Events
+                  </p>
+                  <p className="font-mono text-[11px] text-[#C4C7C5] tabular-nums">
+                    {systemHealth.counts.activeSessions} active sessions · Email:{' '}
+                    {systemHealth.emailProviderConfigured ? 'Resend Live' : 'Local Outbox'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] overflow-hidden shadow-[0_12px_36px_-24px_rgba(19,19,20,0.08)]">
+            <div className="px-6 py-4 bg-[#F7F8F7] border-b border-[#E3E5E2] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                <h3 className="font-display text-lg font-semibold text-[#131314]">
+                  Recent Audit Log ({auditLogs.length})
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-[#5F6368]">
+                Immutable SQL activity stream
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#EFF1EE] border-b border-[#E3E5E2] font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                    <th className="py-2.5 px-4">Timestamp</th>
+                    <th className="py-2.5 px-3">Actor</th>
+                    <th className="py-2.5 px-3">Action</th>
+                    <th className="py-2.5 px-3">Resource</th>
+                    <th className="py-2.5 px-4">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E5E2]">
+                  {auditLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-[#F7F8F7]">
+                      <td className="py-2.5 px-4 font-mono text-[11px] text-[#5F6368] whitespace-nowrap">
+                        {new Date(log.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="font-medium text-[#131314]">{log.actorEmail}</span>
+                        <span className="ml-1.5 font-mono text-[10px] text-[#8F5B30] uppercase">
+                          {log.actorRole}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] font-semibold text-[#131314] whitespace-nowrap">
+                        {log.action}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-[#5F6368] whitespace-nowrap">
+                        {log.resourceType}
+                        {log.resourceId ? ` · ${log.resourceId}` : ''}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[10px] text-[#5F6368] max-w-xs truncate">
+                        {log.detailJson}
+                      </td>
+                    </tr>
+                  ))}
+                  {auditLogs.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-xs text-[#5F6368]">
+                        No audit entries recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Shipping Manifest Modal */}

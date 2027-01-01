@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  Columns3,
   Layers,
   Minus,
   Plus,
+  Search,
   ShoppingBag,
   Trash2,
   Truck,
+  X,
 } from 'lucide-react';
 import {
+  getCompatiblePresetsForPiece,
+  HOUSE_PRESETS,
   PIECE_CATALOGUE,
   PieceCode,
   PresetId,
@@ -59,12 +64,15 @@ export function CatalogueIndexWorkspace({
   onOpenBuilderWithPreset,
 }: CatalogueIndexWorkspaceProps) {
   const [filter, setFilter] = useState<CategoryFilter>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [compareCodes, setCompareCodes] = useState<PieceCode[]>([]);
   const [expandedCode, setExpandedCode] = useState<PieceCode | null>(highlightedCode);
   const [loadedKitName, setLoadedKitName] = useState<string | null>(null);
 
   useEffect(() => {
     if (!highlightedCode) return;
     setFilter('all');
+    setSearchQuery('');
     setExpandedCode(highlightedCode);
     window.setTimeout(() => {
       document.getElementById(`cassette-card-${highlightedCode}`)?.scrollIntoView({
@@ -74,9 +82,26 @@ export function CatalogueIndexWorkspace({
     }, 80);
   }, [highlightedCode]);
 
-  const visibleCodes = ALL_CODES.filter((code) =>
-    filter === 'all' ? true : CATEGORY_MAP[code] === filter,
-  );
+  const toggleCompare = (code: PieceCode) => {
+    setCompareCodes((prev) =>
+      prev.includes(code)
+        ? prev.filter((c) => c !== code)
+        : prev.length >= 4
+          ? [...prev.slice(1), code]
+          : [...prev, code],
+    );
+  };
+
+  const visibleCodes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return ALL_CODES.filter((code) => {
+      if (filter !== 'all' && CATEGORY_MAP[code] !== filter) return false;
+      if (!q) return true;
+      const p = PIECE_CATALOGUE[code];
+      const hay = `${code} ${p.name} ${p.shortLabel} ${p.specLine} ${p.description} ${p.useCase} ${p.rValue}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [filter, searchQuery]);
 
   const bagItems = ALL_CODES.filter((code) => (bag[code] ?? 0) > 0);
   const bagLogistics = computeBagLogistics(bag, siteSettings);
@@ -114,37 +139,138 @@ export function CatalogueIndexWorkspace({
           </p>
         </div>
 
-        {/* Category Filter Tabs */}
-        <div
-          className="inline-flex flex-wrap items-center gap-1 bg-[#EFF1EE] p-1 rounded-2xl sm:rounded-full border border-[#E3E5E2] self-start lg:self-auto"
-          role="tablist"
-          aria-label="Filter cassette categories"
-        >
-          {(
-            [
-              ['all', 'All Cassettes (8)'],
-              ['wall', 'Wall Modules'],
-              ['openings', 'Glazing & Doors'],
-              ['horizontal', 'Floor & Roof'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={filter === id}
-              onClick={() => setFilter(id)}
-              className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                filter === id
-                  ? 'bg-[#131314] text-[#F2F3F1] shadow-sm font-semibold'
-                  : 'text-[#5F6368] hover:text-[#131314]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        {/* Search + Category Filter Tabs */}
+        <div className="flex flex-col items-stretch sm:items-end gap-3 self-start lg:self-auto w-full lg:w-auto">
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="w-3.5 h-3.5 text-[#5F6368] absolute left-3.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              data-testid="catalogue-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search code, material, or spec (e.g. GL, zinc)..."
+              aria-label="Search cassettes by code, material, or specification"
+              className="w-full pl-9 pr-3.5 py-2 rounded-full bg-[#F7F8F7] border border-[#E3E5E2] text-xs text-[#131314] focus:outline-none focus:bg-white focus:border-[#131314]"
+            />
+          </div>
+          <div
+            className="inline-flex flex-wrap items-center gap-1 bg-[#EFF1EE] p-1 rounded-2xl sm:rounded-full border border-[#E3E5E2]"
+            role="tablist"
+            aria-label="Filter cassette categories"
+          >
+            {(
+              [
+                ['all', 'All Cassettes (8)'],
+                ['wall', 'Wall Modules'],
+                ['openings', 'Glazing & Doors'],
+                ['horizontal', 'Floor & Roof'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={filter === id}
+                onClick={() => setFilter(id)}
+                className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                  filter === id
+                    ? 'bg-[#131314] text-[#F2F3F1] shadow-sm font-semibold'
+                    : 'text-[#5F6368] hover:text-[#131314]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
+
+      {/* Side-by-Side Cassette Comparison Panel (appears when 2+ cassettes are selected) */}
+      {compareCodes.length > 0 && (
+        <div
+          data-testid="catalogue-compare-panel"
+          className="bg-[#FFFFFF] border border-[#131314]/20 rounded-[28px] p-5 sm:p-6 space-y-4 shadow-[0_12px_36px_-18px_rgba(19,19,20,0.12)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Columns3 className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+              <h2 className="font-display text-sm font-semibold text-[#131314]">
+                Side-by-Side Cassette Comparison ({compareCodes.length}/4 selected)
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCompareCodes([])}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-medium text-[#5F6368] hover:text-[#131314] bg-[#EFF1EE] cursor-pointer"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+              Clear Compare
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[#E3E5E2] font-mono text-[10px] uppercase text-[#5F6368]">
+                  <th className="py-2 pr-4">Specification</th>
+                  {compareCodes.map((code) => (
+                    <th key={`cmp-h-${code}`} className="py-2 px-3 text-[#131314]">
+                      {code} · {PIECE_CATALOGUE[code].name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E3E5E2] font-mono text-[11px]">
+                <tr>
+                  <td className="py-2 pr-4 text-[#5F6368]">Dimensions (Locked / Live)</td>
+                  {compareCodes.map((code) => {
+                    const p = PIECE_CATALOGUE[code];
+                    return (
+                      <td key={`cmp-dim-${code}`} className="py-2 px-3 text-[#131314] tabular-nums">
+                        {p.widthIn}×{p.heightInLocked}&quot; / {p.widthIn}×{p.heightInLive}&quot; × {p.depthIn}&quot;
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4 text-[#5F6368]">Unit Price ({siteSettings.currencyCode})</td>
+                  {compareCodes.map((code) => (
+                    <td key={`cmp-p-${code}`} className="py-2 px-3 font-semibold text-[#131314] tabular-nums">
+                      {formatMoney(siteSettings.piecePrices[code] ?? PIECE_CATALOGUE[code].priceJmd, siteSettings)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4 text-[#5F6368]">Dry Weight</td>
+                  {compareCodes.map((code) => (
+                    <td key={`cmp-w-${code}`} className="py-2 px-3 text-[#131314] tabular-nums">
+                      {PIECE_CATALOGUE[code].weightLbs} lbs
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4 text-[#5F6368]">Envelope / Performance</td>
+                  {compareCodes.map((code) => (
+                    <td key={`cmp-r-${code}`} className="py-2 px-3 text-[#131314]">
+                      {PIECE_CATALOGUE[code].rValue}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4 text-[#5F6368]">Compatible Presets</td>
+                  {compareCodes.map((code) => (
+                    <td key={`cmp-pr-${code}`} className="py-2 px-3 text-[#5F6368]">
+                      {getCompatiblePresetsForPiece(code).map((id) => HOUSE_PRESETS[id].name).join(', ')}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Tactile Hardware Module Matrix Bar */}
       <div className="bg-[#FFFFFF] border border-[#E3E5E2] rounded-[28px] p-5 sm:p-6 space-y-3.5 shadow-[0_6px_24px_-14px_rgba(19,19,20,0.06)]">
@@ -345,18 +471,33 @@ export function CatalogueIndexWorkspace({
                       {piece.specLine}
                     </p>
 
-                    <button
-                      type="button"
-                      onClick={() => setExpandedCode(isExpanded ? null : code)}
-                      className="w-full mt-2 flex items-center justify-between px-4 py-2.5 rounded-full bg-[#EFF1EE] hover:bg-[#E4E7E3] text-xs font-medium text-[#131314] transition-colors cursor-pointer"
-                    >
-                      <span>Spec Sheet &amp; Joinery Notes</span>
-                      {isExpanded ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-[#5F6368]" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-[#5F6368]" aria-hidden="true" />
-                      )}
-                    </button>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedCode(isExpanded ? null : code)}
+                        className="flex-1 flex items-center justify-between px-4 py-2.5 rounded-full bg-[#EFF1EE] hover:bg-[#E4E7E3] text-xs font-medium text-[#131314] transition-colors cursor-pointer"
+                      >
+                        <span>Spec Sheet &amp; Joinery Notes</span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-3.5 h-3.5 text-[#5F6368]" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-[#5F6368]" aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`compare-cassette-${code}`}
+                        aria-pressed={compareCodes.includes(code)}
+                        onClick={() => toggleCompare(code)}
+                        className={`px-3.5 py-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                          compareCodes.includes(code)
+                            ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                            : 'bg-white text-[#5F6368] border-[#E3E5E2] hover:border-[#131314] hover:text-[#131314]'
+                        }`}
+                      >
+                        {compareCodes.includes(code) ? 'Comparing' : 'Compare'}
+                      </button>
+                    </div>
 
                     {isExpanded && (
                       <div className="pt-2.5 space-y-2.5 text-xs text-[#5F6368] leading-relaxed">
@@ -377,10 +518,18 @@ export function CatalogueIndexWorkspace({
                             <span className="text-[#131314] font-semibold">0.502&quot; Dado · M12</span>
                           </div>
                           <div>
-                            <span className="text-[#5F6368] block">Frame Depth</span>
-                            <span className="text-[#131314] font-semibold">3.50&quot; Kiln-Dried 2×4</span>
+                            <span className="text-[#5F6368] block">Mill Availability</span>
+                            <span className="text-[#1F6E43] font-semibold">Made-to-Order · 5–10d</span>
                           </div>
                         </div>
+                        <p className="font-mono text-[11px] text-[#5F6368]">
+                          Compatible Configs:{' '}
+                          <span className="text-[#131314]">
+                            {getCompatiblePresetsForPiece(code)
+                              .map((id) => HOUSE_PRESETS[id].name)
+                              .join(' · ')}
+                          </span>
+                        </p>
                         <p className="font-mono text-[11px] text-[#8F5B30]">
                           Interchangeability: {piece.useCase}
                         </p>
@@ -391,16 +540,30 @@ export function CatalogueIndexWorkspace({
               </article>
             );
           })}
+          {visibleCodes.length === 0 && (
+            <div className="sm:col-span-2 bg-white border border-[#E3E5E2] rounded-[28px] p-10 text-center space-y-2">
+              <p className="font-display text-base font-semibold text-[#131314]">
+                No cassettes matched &ldquo;{searchQuery}&rdquo;
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setFilter('all');
+                }}
+                className="text-xs font-semibold text-[#8F5B30] hover:underline cursor-pointer"
+              >
+                Reset search &amp; category filter
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Right 4 Cols: Sticky Google Carbon Requisition Card */}
         <aside className="lg:col-span-4 lg:sticky lg:top-24 bg-[#FFFFFF] border border-[#E3E5E2] rounded-[28px] p-6 sm:p-7 space-y-5 shadow-[0_12px_36px_-20px_rgba(19,19,20,0.1)]">
           <div className="flex items-center justify-between border-b border-[#E3E5E2] pb-4">
             <div>
-              <p className="font-mono text-[11px] text-[#8F5B30]">
-                Request-Only · No Card Checkout
-              </p>
-              <h2 className="font-display text-xl font-semibold text-[#131314] mt-0.5">
+              <h2 className="font-display text-xl font-semibold text-[#131314]">
                 Requisition Summary ({siteSettings.currencyCode})
               </h2>
             </div>
@@ -427,7 +590,7 @@ export function CatalogueIndexWorkspace({
                 onClick={() => onOpenBuilderWithPreset('mini')}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8F5B30] hover:underline cursor-pointer"
               >
-                Load Mini 20×20 in 3D Studio →
+                Load Studio 4×3 (16.7 × 12.5 ft · 36 pcs) in Reality Studio →
               </button>
             </div>
           ) : (
@@ -505,15 +668,6 @@ export function CatalogueIndexWorkspace({
               </div>
             </div>
           )}
-
-          <div className="rounded-2xl bg-[#EFF1EE] p-4 space-y-1.5 text-[11px] text-[#5F6368] leading-relaxed">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-[#131314] font-semibold">
-              Honest Ex-Yard Inventory &amp; Exclusions
-            </p>
-            <p>
-              Request-only yard allocation (zero card checkout). Excludes site excavation, concrete slab/piers, hillside track carry, and {siteSettings.taxLabel} ({siteSettings.taxRatePct}%).
-            </p>
-          </div>
 
           <button
             type="button"

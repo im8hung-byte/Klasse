@@ -4,7 +4,7 @@
  * Dispatch Controls, and Client Assembly Portal).
  */
 
-import { ConfigState, formatJmd, HOUSE_PRESETS, HouseMetrics } from './cassetteMath';
+import { computeHouseMetrics, ConfigState, createInitialConfig, formatJmd, HOUSE_PRESETS, HouseMetrics } from './cassetteMath';
 import { formatMoney, SiteSettings } from './siteSettings';
 
 export type FactoryBayId = 'bay-01' | 'bay-02' | 'bay-03' | 'bay-04';
@@ -130,6 +130,9 @@ export const FACTORY_BAYS: Record<
 };
 
 export function createSeedFactoryState(): FactoryStoreState {
+  const baseTotal = computeHouseMetrics(createInitialConfig('base', 'locked-timber')).grandTotalJmd;
+  const miniTotal = computeHouseMetrics(createInitialConfig('mini', 'locked-timber')).grandTotalJmd;
+  const hallTotal = computeHouseMetrics(createInitialConfig('hall', 'locked-timber')).grandTotalJmd;
   return {
     cncRunning: true,
     cncSpindleRpm: 16500,
@@ -138,13 +141,13 @@ export function createSeedFactoryState(): FactoryStoreState {
     batches: [
       {
         id: 'JH-04A',
-        title: 'Lot 205 · Base 9×7 Framing & Cutting',
-        projectRef: 'JH-8842-B97',
+        title: 'Lot 205 · Residence 9×6 Framing & Cutting',
+        projectRef: 'JH-8842-B96',
         clientName: 'Mark Harrison',
         parish: 'St Andrew',
         bay: 'bay-01',
-        cassetteCount: 100,
-        estimatedJmd: 2197147,
+        cassetteCount: 96,
+        estimatedJmd: baseTotal,
         progressPct: 84,
         status: 'In Progress',
         shift: 'Shift A',
@@ -161,7 +164,7 @@ export function createSeedFactoryState(): FactoryStoreState {
         parish: 'Portland',
         bay: 'bay-02',
         cassetteCount: 36,
-        estimatedJmd: 828743,
+        estimatedJmd: miniTotal,
         progressPct: 72,
         status: 'In Progress',
         shift: 'Shift A',
@@ -173,12 +176,12 @@ export function createSeedFactoryState(): FactoryStoreState {
       {
         id: 'JH-04C',
         title: 'Lot 204 · M12 Edge-Bolt Prep & Inserts',
-        projectRef: 'JH-8842-B97',
+        projectRef: 'JH-8842-B96',
         clientName: 'Mark Harrison',
         parish: 'St Andrew',
         bay: 'bay-03',
-        cassetteCount: 100,
-        estimatedJmd: 2197147,
+        cassetteCount: 96,
+        estimatedJmd: baseTotal,
         progressPct: 62,
         status: 'In Progress',
         shift: 'Shift A',
@@ -206,13 +209,13 @@ export function createSeedFactoryState(): FactoryStoreState {
       },
       {
         id: 'JH-05A',
-        title: 'Lot 206 · Zinc Roof Assembly & Lap QC',
+        title: 'Lot 206 · Pavilion 6×4 Zinc Roof Assembly & Lap QC',
         projectRef: 'JH-8851-HL',
         clientName: 'Tanya Morrison',
         parish: 'St Ann',
         bay: 'bay-04',
-        cassetteCount: 65,
-        estimatedJmd: 1467597,
+        cassetteCount: 58,
+        estimatedJmd: hallTotal,
         progressPct: 20,
         status: 'Queued',
         shift: 'Shift B',
@@ -286,16 +289,16 @@ export function createSeedFactoryState(): FactoryStoreState {
     ],
     orders: [
       {
-        id: 'JH-8842-B97',
+        id: 'JH-8842-B96',
         createdAt: '2026-12-12',
         clientName: 'Mark Harrison',
         email: 'm.harrison@ridgeworks.jm',
         parish: 'St Andrew',
         siteAddress: 'Lot 4, Ridge Road, Jack’s Hill',
         mode: 'house',
-        summaryTitle: 'Base 9×7 Bays (40-ft Span)',
-        cassetteCount: 100,
-        totalJmd: 2197147,
+        summaryTitle: 'Residence 9×6 (37.5 × 25.0 ft · 96 pcs)',
+        cassetteCount: 96,
+        totalJmd: baseTotal,
         notes: 'Stepped concrete curb ready; 2-person carry path cleared 45m from road.',
         stage: 'On-Site Bolt Assembly',
         assemblyPct: 65,
@@ -310,9 +313,9 @@ export function createSeedFactoryState(): FactoryStoreState {
         parish: 'Portland',
         siteAddress: 'Long Bay Hillside Parcel 11',
         mode: 'house',
-        summaryTitle: 'Mini 20×20 Veranda Edition',
+        summaryTitle: 'Studio 4×3 (16.7 × 12.5 ft · 36 pcs)',
         cassetteCount: 36,
-        totalJmd: 828743,
+        totalJmd: miniTotal,
         notes: 'Include cedar louver swap on trade-wind east wall.',
         stage: 'Mill Fabrication',
         assemblyPct: 35,
@@ -326,7 +329,7 @@ export function createSeedFactoryState(): FactoryStoreState {
         sender: 'coordinator',
         author: 'Sarah Vance · Project Coordinator',
         timestamp: '09:15',
-        body: 'Hi Mark, the Kingston mill completed torque verification on all 38 lower wall cassettes. Primary sill plates and bays 1–6 are bolted plumb.',
+        body: 'Hi Mark, the Kingston mill completed torque verification on all 30 lower wall cassettes. Primary sill plates and bays 1–6 are bolted plumb.',
       },
       {
         id: 'msg-2',
@@ -351,10 +354,12 @@ export function createWorkOrderFromConfig(
   const batchId = `JH-${num}`;
   const orderId = `JH-88${50 + state.orders.length}`;
   const presetName = HOUSE_PRESETS[config.presetId].name;
+  const dimLabel =
+    config.presetId === 'one-piece' ? '1 Standalone Cassette' : `${metrics.baysX}×${metrics.baysZ} Bays`;
 
   const newBatch: FactoryBatch = {
     id: batchId,
-    title: `Lot ${num} · ${presetName} (${metrics.baysX}×${metrics.baysZ || 1} Bays)`,
+    title: `Lot ${num} · ${presetName} (${dimLabel})`,
     projectRef: orderId,
     clientName: clientName.trim() || 'Studio Requisition',
     parish,
@@ -378,7 +383,10 @@ export function createWorkOrderFromConfig(
     parish,
     siteAddress: `${parish}, Jamaica`,
     mode: 'house',
-    summaryTitle: `${presetName} (${metrics.baysX}×${metrics.baysZ || 1} · ${config.specSystem === 'locked-timber' ? '50×90' : '50×98'})`,
+    summaryTitle:
+      config.presetId === 'one-piece'
+        ? `${presetName} (1 pc · 50×${metrics.lowerHeightIn}×3.5 in)`
+        : `${presetName} (${metrics.baysX}×${metrics.baysZ} · ${config.specSystem === 'locked-timber' ? '50×90' : '50×98'})`,
     cassetteCount: metrics.totalCassettes,
     totalJmd: metrics.grandTotalJmd,
     notes: notes.trim() || 'Submitted from 3D House Configurator.',

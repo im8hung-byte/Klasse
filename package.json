@@ -11,6 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/lib/*.test.ts server/backend.test.ts",
+    "test:e2e": "node scripts/e2e-verify.mjs",
     "setup": "node scripts/setup.mjs",
     "env:check": "node scripts/setup.mjs --check"
   },

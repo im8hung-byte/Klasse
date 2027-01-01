@@ -234,10 +234,7 @@ export function RequestDrawer({
         {/* Header */}
         <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md border-b border-[#E3E5E2] px-6 py-5 flex items-center justify-between">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8F5B30] font-semibold">
-              Request-Only · Zero Card Checkout
-            </p>
-            <h2 className="font-display text-lg font-semibold text-[#131314] tracking-tight mt-0.5">
+            <h2 className="font-display text-lg font-semibold text-[#131314] tracking-tight">
               {isBag ? 'Cassette Yard Requisition' : 'Architectural House Requisition'}
             </h2>
           </div>
@@ -297,7 +294,9 @@ export function RequestDrawer({
                   <span className="text-xs font-semibold text-[#131314]">
                     {isBag
                       ? `${totalPieces} Modular Cassette${totalPieces === 1 ? '' : 's'}`
-                      : `${config.presetId.toUpperCase()} · ${metrics.baysX}×${metrics.baysZ || 1} Bays`}
+                      : config.presetId === 'one-piece'
+                        ? 'ONE PIECE · 1 Standalone Cassette (3.5" D)'
+                        : `${config.presetId.toUpperCase()} · ${metrics.baysX}×${metrics.baysZ} Bays`}
                   </span>
                   <span className="font-mono text-[11px] text-[#5F6368]">
                     {config.specSystem === 'locked-timber'

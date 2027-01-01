@@ -26,7 +26,7 @@ interface QuickJumpPaletteProps {
 
 const GROUP_ORDER: CommandPaletteAction['group'][] = [
   'Workspaces',
-  '3D Presets',
+  'Studio Presets',
   'Cassette Hardware',
   'Currency',
   'Operations',
@@ -136,7 +136,7 @@ export function QuickJumpPalette({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to a page, 3D house preset (Mini, Base), or cassette code (SO, GL, RF)..."
+            placeholder="Jump to a page, house model (Studio 4×3, Residence 9×6), or cassette code (SO, GL, RF)..."
             aria-label="Search navigation targets"
             className="flex-1 bg-transparent text-sm text-[#131314] placeholder:text-[#747775] focus:outline-none"
           />
@@ -156,7 +156,7 @@ export function QuickJumpPalette({
             <div className="py-10 text-center space-y-1">
               <p className="text-sm font-medium text-[#131314]">No matching workspace or module</p>
               <p className="text-xs text-[#5F6368]">
-                Try &ldquo;Base&rdquo;, &ldquo;GL&rdquo;, &ldquo;Design Brief&rdquo;, or &ldquo;Track&rdquo;.
+                Try &ldquo;Residence&rdquo;, &ldquo;GL&rdquo;, &ldquo;Journal&rdquo;, or &ldquo;Track&rdquo;.
               </p>
             </div>
           ) : (

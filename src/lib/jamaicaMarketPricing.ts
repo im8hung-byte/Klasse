@@ -20,6 +20,20 @@ export const MATERIAL_CATEGORIES: readonly MaterialCategory[] = [
   'Finish & Site',
 ] as const;
 
+export type MaterialPriceSource = 'estimated' | 'manual' | 'verified';
+
+export const MATERIAL_PRICE_SOURCES: readonly MaterialPriceSource[] = [
+  'estimated',
+  'manual',
+  'verified',
+] as const;
+
+export const PRICE_SOURCE_LABELS: Record<MaterialPriceSource, string> = {
+  estimated: 'Estimated Benchmark',
+  manual: 'Manual Yard Entry',
+  verified: 'Verified Supplier Quote',
+};
+
 export interface JamaicaMaterialItem {
   id: string;
   sku: string;
@@ -27,7 +41,7 @@ export interface JamaicaMaterialItem {
   category: MaterialCategory;
   cassetteUsage: string;
   unit: string;
-  /** Quantity required per standard Base 9x7 (127-cassette) house */
+  /** Quantity required per standard Base 9×6 (96-cassette ex-slab) procurement allowance basis */
   qtyPerBaseHouse: number;
   /** Current average retail/trade benchmark in the Jamaican market (JMD per unit) */
   marketAvgJmd: number;
@@ -51,6 +65,8 @@ export interface JamaicaMaterialItem {
   leadTimeDays: number;
   /** Market pricing reference note */
   marketNote: string;
+  /** Explicit pricing provenance: seeded benchmark vs manual entry vs verified quote */
+  priceSource?: MaterialPriceSource;
   updatedAt: string;
 }
 
@@ -107,7 +123,7 @@ export const DEFAULT_JAMAICA_MATERIALS: JamaicaMaterialItem[] = [
     category: 'Timber & Ply',
     cassetteUsage: 'All 50×90 / 50×98 perimeter stiles & rails',
     unit: 'stick (16 ft)',
-    /** Quantity required per standard Base 9×7 (100-cassette ex-slab: 32 wall + 32 upper + 36 roof) house */
+    /** Quantity allowance per standard Base 9×6 (96-cassette ex-slab: 30 wall + 30 upper + 36 roof; includes trim/waste margin) */
     qtyPerBaseHouse: 145,
     marketAvgJmd: 2450,
     currentPurchaseJmd: 2380,
@@ -553,6 +569,7 @@ export function generateJamaicaProcurementCsv(summary: ProcurementPortfolioSumma
     `Scalable Difference ${summary.houseCount}x Houses (JMD)`,
     'MOQ',
     'Lead Time (Days)',
+    'Price Source',
   ];
 
   const lines = [
@@ -576,6 +593,7 @@ export function generateJamaicaProcurementCsv(summary: ProcurementPortfolioSumma
         r.scalableDifferenceJmd,
         r.item.bestSupplierMoq,
         r.item.leadTimeDays,
+        PRICE_SOURCE_LABELS[r.item.priceSource ?? 'estimated'],
       ]
         .map(escapeCsvCell)
         .join(','),

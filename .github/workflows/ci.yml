@@ -1,0 +1,77 @@
+name: CI — Modular Cassette Studio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-sqlite-and-build:
+    name: Typecheck, Unit/SQLite Tests & Bundle Budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate .env.example & render.yaml Blueprint
+        run: npm run env:check
+      - name: TypeScript Strict Check
+        run: npm run lint
+      - name: Run Full Unit & Backend Integration Suite
+        run: npm test
+      - name: Build Production Bundle
+        run: npm run build
+      - name: Enforce Main Entry Chunk Size Budget (< 650 KB uncompressed)
+        run: |
+          MAIN_JS=$(ls dist/assets/index-*.js | head -n 1)
+          SIZE_BYTES=$(stat -c%s "$MAIN_JS")
+          echo "Main entry JS bundle: $MAIN_JS ($SIZE_BYTES bytes)"
+          test "$SIZE_BYTES" -lt 665600
+      - name: Production Dependency Security Audit
+        run: npm audit --omit=dev --audit-level=high
+
+  verify-postgres-schema:
+    name: PostgreSQL 16 Live Schema & Health Verification
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mcs
+          POSTGRES_PASSWORD: mcs_ci_password
+          POSTGRES_DB: mcs_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify PostgreSQL Schema Bootstrap & Live /api/health
+        env:
+          DATABASE_URL: postgres://mcs:mcs_ci_password@localhost:5432/mcs_test
+          DATABASE_SSL: "false"
+          NODE_ENV: test
+        run: |
+          npx tsx -e "
+            import { createApp } from './server.ts';
+            const { db } = await createApp();
+            const row = await db.get('SELECT 1 as ok');
+            if (!row || Number(row.ok) !== 1) throw new Error('Postgres ping failed');
+            console.log('PostgreSQL 16 schema & ping verified:', db.dialect);
+            await db.close();
+          "

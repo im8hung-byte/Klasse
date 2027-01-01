@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560">
+  <rect width="960" height="560" fill="#F6F7F5"/>
+  
+  <rect x="0" y="0" width="960" height="64" fill="#131314"/>
+  <text x="28" y="29" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#F2F3F1">Module 1×0 — 50-INCH BAY PLAN</text>
+  <text x="28" y="49" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#C4C7C5">1 standalone cassette · 50 in W × 3.5 in D · 0 sq ft building footprint</text>
+  <text x="932" y="29" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600" fill="#D9A77A">DIMENSIONED TECHNICAL SCHEMATIC</text>
+  <text x="932" y="47" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#9AA0A6">NOT A PHOTOGRAPH · DERIVED FROM cassetteMath.ts</text>
+  <rect x="300" y="270" width="360" height="26" fill="#C8A57E" stroke="#131314" stroke-width="2.5"/><text x="480" y="250" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#131314">Standalone Module 1×0 Cassette (Top View)</text><text x="480" y="324" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12" fill="#8F5B30" font-weight="700">50 in wide × 3.5 in nominal thickness</text><text x="480" y="350" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#5F6368">No return walls · No floor · No upper row · No roof · 0 sq ft building footprint</text>
+  <text x="28" y="542" font-family="ui-monospace, monospace" font-size="9.5" fill="#5F6368">Exact 50" module plan · Roof &amp; wall counts synchronized with cassetteMath.ts</text>
+</svg>

@@ -120,9 +120,9 @@ export function getDetachedGarageLayout(
     steelPostSizeM: 0.1524,
     centerX,
     centerZ,
-    padW: gw + 1.5,
-    padD: gd + 3.0,
-    padCenterZ: 0.95,
+    padW: gw + 0.65,
+    padD: gd + 5.8,
+    padCenterZ: 2.65,
     colPositions: [-spanX / 2, -gw * 0.11, spanX / 2],
     rowPositions: [-gd / 2 + 0.28, gd / 2 - 0.28],
     footingSizeM: 0.42,
@@ -163,14 +163,13 @@ export function buildDetachedSteelPostGarage(
   const garageCenterX = layout.centerX;
   const garageCenterZ = layout.centerZ;
 
-  // Subtle concrete stepping stones crossing the 15-ft lush green yard gap
+  // Subtle concrete stepping stones kept recessed below lawn turf in live view (shown in Site & Foundation)
   for (const sx of layout.steppingStoneXs) {
     const stone = new THREE.Mesh(
-      new THREE.BoxGeometry(0.56, 0.06, 0.72),
+      new THREE.BoxGeometry(0.5, 0.015, 0.62),
       sharedMats.concrete,
     );
-    stone.position.set(sx, 0.025, layout.steppingStoneZ);
-    stone.castShadow = cast;
+    stone.position.set(sx, -0.095, layout.steppingStoneZ);
     stone.receiveShadow = recv;
     root.add(stone);
   }
@@ -188,42 +187,69 @@ export function buildDetachedSteelPostGarage(
     }),
   );
 
-  // 1. Crushed Limestone Gravel Pad + Front Driveway Apron + Low Timber Curb
+  // 1. Crushed Limestone Gravel Driveway Pad + Raised Pale Concrete Kerb Edging (hero photo 1:1)
   const padW = layout.padW;
   const padD = layout.padD;
+  const driveGravelMat = track(sharedMats.gravel.clone());
+  driveGravelMat.color.setHex(0xe8e0d2);
+  driveGravelMat.normalScale = new THREE.Vector2(2.1, 2.1);
+  if (driveGravelMat.map) {
+    const driveMap = trackTex(driveGravelMat.map.clone());
+    driveMap.repeat.set(Math.max(2, padW / 2.1), Math.max(2, padD / 2.1));
+    driveMap.needsUpdate = true;
+    driveGravelMat.map = driveMap;
+  }
+  if (driveGravelMat.normalMap) {
+    const driveNormal = trackTex(driveGravelMat.normalMap.clone());
+    driveNormal.repeat.set(Math.max(2, padW / 2.1), Math.max(2, padD / 2.1));
+    driveNormal.needsUpdate = true;
+    driveGravelMat.normalMap = driveNormal;
+  }
   const gravelPad = new THREE.Mesh(
-    new THREE.BoxGeometry(padW, 0.08, padD),
-    sharedMats.gravel,
+    new THREE.BoxGeometry(padW, 0.045, padD),
+    driveGravelMat,
   );
-  gravelPad.position.set(0, 0.035, layout.padCenterZ);
+  gravelPad.position.set(0, 0.005, layout.padCenterZ);
   gravelPad.receiveShadow = recv;
   garageGroup.add(gravelPad);
 
-  const curbH = 0.09;
-  const curbT = 0.09;
-  const rearCurb = new THREE.Mesh(
-    new THREE.BoxGeometry(padW + 0.08, curbH, curbT),
-    sharedMats.cedarFrame,
+  // Soft carport overhead shade tint on the gravel directly beneath the roof canopy
+  const canopyShade = new THREE.Mesh(
+    new THREE.PlaneGeometry(gw + 0.5, gd + 0.5),
+    sharedMats.contactShadow,
   );
-  rearCurb.position.set(0, curbH / 2, layout.padCenterZ - padD / 2);
+  canopyShade.rotation.x = -Math.PI / 2;
+  canopyShade.position.set(0, 0.032, 0.08);
+  garageGroup.add(canopyShade);
+
+  // Slim flush pale architectural concrete kerb strips framing the limestone driveway (hero photo 1:1)
+  const curbH = 0.062;
+  const curbT = 0.095;
+  const rearCurb = new THREE.Mesh(
+    new THREE.BoxGeometry(padW + curbT * 2, curbH, curbT),
+    sharedMats.concrete,
+  );
+  rearCurb.position.set(0, curbH / 2 - 0.015, layout.padCenterZ - padD / 2 - curbT * 0.2);
+  rearCurb.castShadow = cast;
   rearCurb.receiveShadow = recv;
   garageGroup.add(rearCurb);
 
-  for (const sx of [-padW / 2, padW / 2]) {
+  for (const sx of [-padW / 2 - curbT * 0.2, padW / 2 + curbT * 0.2]) {
     const sideCurb = new THREE.Mesh(
       new THREE.BoxGeometry(curbT, curbH, padD),
-      sharedMats.cedarFrame,
+      sharedMats.concrete,
     );
-    sideCurb.position.set(sx, curbH / 2, layout.padCenterZ);
+    sideCurb.position.set(sx, curbH / 2 - 0.015, layout.padCenterZ);
+    sideCurb.castShadow = cast;
     sideCurb.receiveShadow = recv;
     garageGroup.add(sideCurb);
   }
 
   const apron = new THREE.Mesh(
-    new THREE.BoxGeometry(padW + 0.18, 0.065, 0.62),
+    new THREE.BoxGeometry(padW + curbT * 2 + 0.08, 0.03, 0.28),
     sharedMats.concrete,
   );
-  apron.position.set(0, 0.032, layout.padCenterZ + padD / 2 + 0.28);
+  apron.position.set(0, 0.002, layout.padCenterZ + padD / 2 + 0.1);
   apron.receiveShadow = recv;
   garageGroup.add(apron);
 
@@ -285,15 +311,15 @@ export function buildDetachedSteelPostGarage(
     }
   }
 
-  // 3. Wood-Built Structural Roof Frame: Cedar Girders, Exposed 2×6 Rafters & Corrugated Zinc Roof
-  const girderH = 0.22;
-  const girderW = 0.16;
+  // 3. Wood-Built Structural Roof Frame: Deep Oiled-Cedar Girders, Exposed 2×6 Rafters & Corrugated Zinc Roof
+  const girderH = 0.30;
+  const girderW = 0.18;
   for (const [pz, topY] of [
     [rowZRear, rearBeamY],
     [rowZFront, frontBeamY],
   ] as const) {
     const girder = new THREE.Mesh(
-      new THREE.BoxGeometry(gw + 0.52, girderH, girderW),
+      new THREE.BoxGeometry(gw + 0.56, girderH, girderW),
       sharedMats.cedarFrame,
     );
     girder.position.set(0, topY + girderH / 2, pz);
@@ -374,43 +400,51 @@ export function buildDetachedSteelPostGarage(
     garageGroup.add(puck);
   }
 
-  // 4. Showroom-Grade Vehicles Parked on the Crushed Limestone Gravel Pad (y = 0.075 top)
+  // 4. Showroom-Grade Vehicles Parked on the Crushed Limestone Gravel Pad (y = 0.028 top)
   const autoMats = createAutomotiveMaterialBank(track, trackTex);
-  const padTopY = 0.075;
+  const padTopY = 0.028;
 
-  // Bay 1 (Left, centered between left post x=-3.92 and center post x=-0.924)
+  // Bay 1 (Left, Ford Interceptor Utility Slick-Top centered under left bay)
   const interceptor = buildFordInterceptorSlickTop(autoMats, sharedMats.contactShadow, cast, recv);
-  interceptor.position.set(-2.42, padTopY, 0.22);
-  interceptor.rotation.y = 0.02;
+  interceptor.position.set(-2.35, padTopY, 0.25);
+  interceptor.rotation.y = 0.04;
   garageGroup.add(interceptor);
 
-  // Bay 2 (Center-Right, clean clearance to center post x=-0.924)
+  // Bay 2 (Center-Right, Portimao Blue BMW G80 M3 Competition centered right beside Interceptor)
   const g80M3 = buildBmwG80M3Competition(autoMats, sharedMats.contactShadow, cast, recv);
-  g80M3.position.set(0.42, padTopY, 0.14);
+  g80M3.position.set(1.25, padTopY, 0.22);
   g80M3.rotation.y = -0.02;
   garageGroup.add(g80M3);
 
-  // Bay 3 (Right Wing, positioned cleanly inside right steel post x=+3.92 with zero handlebar clipping)
+  // Trail Bikes tucked tightly side-by-side just right of the garage's right steel post (hero photo 1:1!)
   const bike1 = buildTrailBike(autoMats.bikeRedPaint, autoMats, sharedMats.contactShadow, cast, recv);
-  bike1.position.set(2.48, padTopY, 0.38);
-  bike1.rotation.y = 0.16;
+  bike1.position.set(4.56, 0.0, 1.32);
+  bike1.rotation.y = 0.22;
   garageGroup.add(bike1);
 
   const bike2 = buildTrailBike(autoMats.bikeBluePaint, autoMats, sharedMats.contactShadow, cast, recv);
-  bike2.position.set(3.24, padTopY, 0.24);
-  bike2.rotation.y = 0.08;
+  bike2.position.set(5.26, 0.0, 1.18);
+  bike2.rotation.y = 0.14;
   garageGroup.add(bike2);
+
+  // Warm 2700K soffit bounce light under the cedar rafters (subtle day glow, dramatic dusk hero match)
+  const carportBounce = new THREE.PointLight(0xffb562, 0.25, 16, 1.4);
+  carportBounce.position.set(-0.6, frontBeamY - 0.18, 0.3);
+  garageGroup.add(carportBounce);
 
   const setLightingMode = (preset: 'morning' | 'midday' | 'golden' | 'dusk') => {
     if (preset === 'dusk') {
-      autoMats.headlightLed.emissiveIntensity = 3.2;
-      autoMats.taillightRed.emissiveIntensity = 2.6;
+      autoMats.headlightLed.emissiveIntensity = 3.6;
+      autoMats.taillightRed.emissiveIntensity = 2.8;
+      carportBounce.intensity = 6.2;
     } else if (preset === 'golden') {
-      autoMats.headlightLed.emissiveIntensity = 1.65;
-      autoMats.taillightRed.emissiveIntensity = 1.25;
+      autoMats.headlightLed.emissiveIntensity = 1.8;
+      autoMats.taillightRed.emissiveIntensity = 1.35;
+      carportBounce.intensity = 1.9;
     } else {
-      autoMats.headlightLed.emissiveIntensity = 0.65;
+      autoMats.headlightLed.emissiveIntensity = 0.72;
       autoMats.taillightRed.emissiveIntensity = 0.5;
+      carportBounce.intensity = 0.15;
     }
   };
 
@@ -544,51 +578,51 @@ function createAutomotiveMaterialBank(
   return {
     interceptorBlack: track(
       new THREE.MeshPhysicalMaterial({
-        color: 0x090b0f, // Deep Agate Black Metallic — stays rich black from every angle
-        metalness: 0.14,
-        roughness: 0.28,
-        clearcoat: 0.36,
-        clearcoatRoughness: 0.22,
-        envMapIntensity: 0.14,
+        color: 0x030406, // Deep obsidian jet black Ford Interceptor matching hero photo
+        metalness: 0.26,
+        roughness: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.025,
+        envMapIntensity: 0.52,
       }),
     ),
     m3Blue: track(
       new THREE.MeshPhysicalMaterial({
-        color: 0x093ba1, // Deep Portimao Blue Metallic
-        metalness: 0.44,
-        roughness: 0.24,
-        clearcoat: 0.68,
-        clearcoatRoughness: 0.12,
-        envMapIntensity: 0.44,
+        color: 0x0a2e85, // Deep saturated metallic Portimao Blue G80 M3 matching hero photo
+        metalness: 0.78,
+        roughness: 0.14,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.028,
+        envMapIntensity: 1.05,
       }),
     ),
     carbonRoof: track(
       new THREE.MeshPhysicalMaterial({
-        color: 0x3b4048, // Dark exposed 2×2 twill carbon fiber (never washes out silver)
+        color: 0x1e2228, // Dark exposed 2×2 twill carbon fiber under gloss clearcoat
         map: carbonMaps?.map ?? null,
         bumpMap: carbonMaps?.bumpMap ?? null,
         bumpScale: 0.008,
         roughnessMap: carbonMaps?.roughnessMap ?? null,
-        metalness: 0.28,
-        roughness: 0.42,
-        clearcoat: 0.42,
-        clearcoatRoughness: 0.2,
-        envMapIntensity: 0.24,
+        metalness: 0.34,
+        roughness: 0.28,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.06,
+        envMapIntensity: 0.56,
       }),
     ),
     // Crystal-clear untinted laminated auto glass (opacity <= 0.25, clearcoat >= 0.9)
     clearAutoGlass: track(
       new THREE.MeshPhysicalMaterial({
-        color: 0x0f1822,
-        roughness: 0.06,
-        metalness: 0.05,
+        color: 0x080f18,
+        roughness: 0.03,
+        metalness: 0.14,
         transparent: true,
-        opacity: 0.22,
-        ior: 1.5,
-        reflectivity: 0.28,
-        clearcoat: 0.96,
-        clearcoatRoughness: 0.05,
-        envMapIntensity: 0.28,
+        opacity: 0.25,
+        ior: 1.52,
+        reflectivity: 0.82,
+        clearcoat: 0.98,
+        clearcoatRoughness: 0.025,
+        envMapIntensity: 0.9,
         depthWrite: false,
         side: THREE.DoubleSide,
       }),

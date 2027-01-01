@@ -579,41 +579,41 @@ export function createLimestoneGravelPbr(anisotropy = 4): PbrTextureSet {
   const bCtx = bumpCanvas.getContext('2d')!;
 
   // Warm shadowed limestone marl bed underneath pebbles
-  cCtx.fillStyle = '#8F887D';
+  cCtx.fillStyle = '#736C62';
   cCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#363636';
+  bCtx.fillStyle = '#242424';
   bCtx.fillRect(0, 0, size, size);
 
   // Subtle organic earth/moisture patches across the gravel apron
   for (let p = 0; p < 24; p++) {
     const px = rand() * size;
     const py = rand() * size;
-    const pr = 35 + rand() * 70;
+    const pr = 40 + rand() * 82;
     const g = cCtx.createRadialGradient(px, py, 2, px, py, pr);
-    g.addColorStop(0, rand() > 0.5 ? 'rgba(132, 124, 112, 0.25)' : 'rgba(195, 188, 176, 0.22)');
-    g.addColorStop(1, 'rgba(140, 134, 124, 0)');
+    g.addColorStop(0, rand() > 0.5 ? 'rgba(98, 92, 82, 0.30)' : 'rgba(208, 200, 186, 0.24)');
+    g.addColorStop(1, 'rgba(130, 124, 114, 0)');
     cCtx.fillStyle = g;
     cCtx.beginPath();
     cCtx.arc(px, py, pr, 0, Math.PI * 2);
     cCtx.fill();
   }
 
-  const stonePalette = ['#C8C1B4', '#BEB7AA', '#ADA699', '#D2CCC0', '#9A9387', '#C3BCAE'];
+  const stonePalette = ['#DED8CC', '#CBC4B6', '#B3ABA0', '#E6E0D4', '#8F877B', '#C2BAAE', '#A2998C'];
 
-  // 7,500 angular crushed limestone chips with shadow rims for crisp photoreal grain
-  for (let i = 0; i < 7500; i++) {
+  // 4,600 chunky angular crushed limestone chips with dark shadow rims so pebbles survive mipmapping cleanly
+  for (let i = 0; i < 4600; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const rx = 1.6 + rand() * 4.4;
-    const ry = 1.2 + rand() * 3.4;
+    const rx = 3.0 + rand() * 7.2;
+    const ry = 2.4 + rand() * 5.6;
     const rot = rand() * Math.PI;
     const col = stonePalette[Math.floor(rand() * stonePalette.length)];
 
     // Inter-stone contact shadow
     cCtx.save();
-    cCtx.translate(x + 1.0, y + 1.2);
+    cCtx.translate(x + 1.5, y + 1.8);
     cCtx.rotate(rot);
-    cCtx.fillStyle = 'rgba(54, 50, 44, 0.42)';
+    cCtx.fillStyle = 'rgba(34, 30, 26, 0.56)';
     cCtx.fillRect(-rx * 0.5, -ry * 0.5, rx, ry);
     cCtx.restore();
 
@@ -626,7 +626,7 @@ export function createLimestoneGravelPbr(anisotropy = 4): PbrTextureSet {
     cCtx.restore();
 
     // Heightmap chip peak
-    const bv = 138 + Math.round(rand() * 112);
+    const bv = 132 + Math.round(rand() * 120);
     bCtx.save();
     bCtx.translate(x, y);
     bCtx.rotate(rot);
@@ -635,9 +635,9 @@ export function createLimestoneGravelPbr(anisotropy = 4): PbrTextureSet {
     bCtx.restore();
   }
 
-  const normalCanvas = heightCanvasToNormalCanvas(bumpCanvas, 3.0);
-  const map = configureTexture(colorCanvas, true, 7, 7, anisotropy);
-  const normalMap = configureTexture(normalCanvas, false, 7, 7, anisotropy);
+  const normalCanvas = heightCanvasToNormalCanvas(bumpCanvas, 3.6);
+  const map = configureTexture(colorCanvas, true, 5, 5, anisotropy);
+  const normalMap = configureTexture(normalCanvas, false, 5, 5, anisotropy);
   const bumpMap = configureTexture(bumpCanvas, false, 7, 7, anisotropy);
 
   return {
@@ -1186,21 +1186,21 @@ export function createSkyDomeTexture(
   > = {
     morning: {
       stops: [
-        [0.0, '#6298CD'],
-        [0.2, '#86B4DD'],
-        [0.39, '#B9D6EC'],
-        [0.5, '#E4EFF6'],
-        [0.57, '#F0F4F6'],
-        [0.68, '#6B8B59'],
-        [1.0, '#446238'],
+        [0.0, '#2F6FB3'],
+        [0.2, '#5796CF'],
+        [0.39, '#93C1E4'],
+        [0.5, '#D4E6F2'],
+        [0.57, '#E6EEF2'],
+        [0.68, '#5E7E4B'],
+        [1.0, '#3C5730'],
       ],
       sunU: 0.72,
       sunV: 0.34,
-      sunCore: 'rgba(255, 252, 242, 0.96)',
-      sunHalo: 'rgba(255, 238, 204, 0.36)',
+      sunCore: 'rgba(255, 250, 236, 0.96)',
+      sunHalo: 'rgba(255, 232, 188, 0.42)',
       cloudTop: 'rgba(255, 255, 255, 0.96)',
-      cloudShadow: 'rgba(156, 178, 200, 0.38)',
-      cloudAlpha: 0.88,
+      cloudShadow: 'rgba(132, 158, 188, 0.48)',
+      cloudAlpha: 0.9,
     },
     midday: {
       stops: [

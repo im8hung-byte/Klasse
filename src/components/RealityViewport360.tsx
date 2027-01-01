@@ -1,16 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Columns2,
   Compass,
+  DoorOpen,
+  Download,
   Eye,
   EyeOff,
-  Layers,
+  Map as MapIcon,
   Maximize2,
+  Minimize2,
+  Navigation,
   Pause,
   Play,
   RotateCcw,
+  SlidersHorizontal,
+  Sun,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -19,12 +27,12 @@ import {
   FLOOR_VARIANT_META,
   FloorBayType,
   HOUSE_PRESETS,
+  isPresetRotationAllowed,
   normalizeFloorBays,
   normalizeRoofBays,
   normalizeUpperWalls,
   ROOF_VARIANT_META,
   RoofBayType,
-  SitePlacementMode,
   SunPresetId,
   UPPER_VARIANT_META,
   UpperBayType,
@@ -36,30 +44,27 @@ import {
   computeGenieVector,
   getDockIndexForSlot,
   getInvariantCassetteDims,
-  getPresetRealityCapability,
   getRealityFacadePlane,
   REALITY_DOCK_CASSETTES,
   RealityDockItem,
 } from '../lib/cassetteSwaps';
-import {
-  CASSETTE_STUDIO_PHOTOS,
-  PRESET_EXTERIOR_PHOTOS,
-  REALITY_ORBIT_FRAMES,
-  REALITY_SPECIAL_VIEWS,
-} from '../lib/mediaAssets';
+import { CASSETTE_STUDIO_PHOTOS } from '../lib/mediaAssets';
 import {
   clampPanPercent,
-  clampZoomLevel,
   computeDragStationStep,
   computeHomographyMatrix3d,
   projectImageCoordToCoverViewport,
   projectQuadToCoverViewportPx,
 } from '../lib/realityOrbit';
 import {
-  BuilderLayerVisibility,
-  CameraViewMode,
-  HouseViewport3D,
-} from './HouseViewport3D';
+  clampStreetViewZoom,
+  findStreetViewNode,
+  getStreetViewTour,
+  stepStreetViewNodeId,
+  STREET_VIEW_MAX_ZOOM,
+  StreetViewLink,
+  StreetViewNode,
+} from '../lib/streetViewGraph';
 import {
   FloorCassetteFace,
   LowerCassetteFace,
@@ -72,8 +77,10 @@ export type RealityViewMode = 'orbit' | 'aerial' | 'inside' | 'cutaway' | 'dusk'
 interface RealityViewport360Props {
   config: ConfigState;
   sunPreset: SunPresetId;
-  viewMode: RealityViewMode;
-  onChangeViewMode: (mode: RealityViewMode) => void;
+  activeNodeId?: string;
+  onSelectNode?: (nodeId: string) => void;
+  onActiveNodeChange?: (node: StreetViewNode) => void;
+  onSyncSunPreset?: (sun: SunPresetId) => void;
   onClickBay: (side: WallSide, index: number) => void;
   onSetBayType?: (side: WallSide, index: number, bay: WallBayType) => void;
   onClickUpperBay?: (side: WallSide, index: number) => void;
@@ -82,21 +89,9 @@ interface RealityViewport360Props {
   onSetRoofBay?: (index: number, bay: RoofBayType) => void;
   onClickFloorBay?: (index: number) => void;
   onSetFloorBay?: (index: number, bay: FloorBayType) => void;
-  onSwitchToCadMesh?: () => void;
-  onSwitchToCadInside?: () => void;
-  onSyncSunPreset?: (sun: SunPresetId) => void;
-  onChangeCameraView?: (view: CameraViewMode) => void;
-  onRequestPhotoMode?: () => void;
-  onEngineActiveChange?: (isLive3D: boolean) => void;
-  layers?: BuilderLayerVisibility;
-  cameraView?: CameraViewMode;
-  useExplicitCameraView?: boolean;
-  placementMode?: SitePlacementMode;
-  hillsidePitchDeg?: number;
-  foundationOnly?: boolean;
-  assemblyTrigger?: number;
-  explodedFactor?: number;
-  forceLive3D?: boolean;
+  onToggleUpper?: () => void;
+  onToggleRoof?: () => void;
+  summaryLabel?: string;
   selectedBayLabel?: string | null;
 }
 
@@ -117,35 +112,35 @@ interface ActiveGenieSwap {
   inDockIdx: number;
 }
 
+type DollyDirection = 'in' | 'out' | 'left' | 'right' | 'fade';
+
 const BAY_LABELS: Record<WallBayType, string> = {
   SO: 'Solid Cedar Ply',
   GL: 'Full-Height Glass',
   LV: 'Cedar Louvers',
-  DR: 'Inset Cedar Door',
+  DR: 'Flush Cedar Door',
   SV: 'Service Utility',
 };
 
 const SUN_GRADE_FILTER: Record<SunPresetId, string> = {
   morning: 'none',
   midday: 'brightness(1.03) contrast(1.02)',
-  golden: 'brightness(1.01) contrast(1.03) saturate(1.05)',
-  dusk: 'brightness(0.78) contrast(1.1) saturate(0.94)',
+  golden: 'brightness(1.01) contrast(1.04) saturate(1.08) sepia(0.06)',
+  dusk: 'brightness(0.76) contrast(1.12) saturate(0.95)',
 };
 
-const MULTI_SIDE_ORBIT: readonly { side: WallSide; label: string; compass: string; angleDeg: number }[] = [
-  { side: 'front', label: 'Front · S', compass: 'S · 0°', angleDeg: 0 },
-  { side: 'right', label: 'Right · E', compass: 'E · 90°', angleDeg: 90 },
-  { side: 'rear', label: 'Rear · N', compass: 'N · 180°', angleDeg: 180 },
-  { side: 'left', label: 'Left · W', compass: 'W · 270°', angleDeg: 270 },
-];
-
 const GENIE_DURATION_MS = 640;
+const DOLLY_DURATION_MS = 340;
+const HOMO_W = 400;
+const HOMO_H = 260;
 
 export function RealityViewport360({
   config,
   sunPreset,
-  viewMode,
-  onChangeViewMode,
+  activeNodeId,
+  onSelectNode,
+  onActiveNodeChange,
+  onSyncSunPreset,
   onClickBay,
   onSetBayType,
   onClickUpperBay,
@@ -154,39 +149,69 @@ export function RealityViewport360({
   onSetRoofBay,
   onClickFloorBay,
   onSetFloorBay,
-  onSwitchToCadInside,
-  onSyncSunPreset,
-  onChangeCameraView,
-  onRequestPhotoMode,
-  onEngineActiveChange,
-  layers,
-  cameraView,
-  useExplicitCameraView = false,
-  placementMode = 'hillside',
-  hillsidePitchDeg = 6,
-  foundationOnly = false,
-  assemblyTrigger = 0,
-  explodedFactor = 0,
-  forceLive3D = false,
+  onToggleUpper,
+  onToggleRoof,
+  summaryLabel,
   selectedBayLabel,
 }: RealityViewport360Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [stationIndex, setStationIndex] = useState<number>(0);
-  const [presetSideIndex, setPresetSideIndex] = useState<number>(0);
+  const activeOnePieceCode: WallBayType = config.walls.front[0] ?? 'SO';
+
+  const tourNodes = useMemo(
+    () => getStreetViewTour(config.presetId, activeOnePieceCode),
+    [config.presetId, activeOnePieceCode],
+  );
+
+  const [internalNodeId, setInternalNodeId] = useState<string>(tourNodes[0]?.id ?? 'south-overview');
+  const resolvedNodeId = activeNodeId && tourNodes.some((n) => n.id === activeNodeId)
+    ? activeNodeId
+    : tourNodes.some((n) => n.id === internalNodeId)
+      ? internalNodeId
+      : (tourNodes[0]?.id ?? 'south-overview');
+
+  const activeNode = useMemo(
+    () => findStreetViewNode(tourNodes, resolvedNodeId),
+    [tourNodes, resolvedNodeId],
+  );
+
+  const [outgoingTransition, setOutgoingTransition] = useState<{
+    nodeId: string;
+    direction: DollyDirection;
+  } | null>(null);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [dragParallaxPx, setDragParallaxPx] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [hasInteracted, setHasInteracted] = useState<boolean>(false);
-  const [autoOrbit, setAutoOrbit] = useState<boolean>(false);
+  const [autoTour, setAutoTour] = useState<boolean>(false);
+  const [showWalkArrows, setShowWalkArrows] = useState<boolean>(true);
+  const [showMiniMap, setShowMiniMap] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 768) {
+        setShowMiniMap(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [showAllCassettes, setShowAllCassettes] = useState<boolean>(false);
+  const [builderMode, setBuilderMode] = useState<boolean>(false);
+  const [builderWall, setBuilderWall] = useState<WallSide>('front');
   const [compareCurtain, setCompareCurtain] = useState<boolean>(false);
   const [comparePct, setComparePct] = useState<number>(56);
-  const [viewEngineOverride, setViewEngineOverride] = useState<'auto' | 'photo' | 'live3d'>('auto');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [hudHidden, setHudHidden] = useState<boolean>(false);
+  const [loadedSrcs, setLoadedSrcs] = useState<Record<string, boolean>>({});
+  const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
+  const [containerSize, setContainerSize] = useState<{ w: number; h: number }>({ w: 920, h: 580 });
+
+  // Cassette hot-swap dock state
   const [equippedDock, setEquippedDock] = useState<RealityDockItem | null>(null);
   const [dockUpperVariant, setDockUpperVariant] = useState<UpperBayType>('UL');
   const [dockRoofVariant, setDockRoofVariant] = useState<RoofBayType>('SK');
   const [dockFloorVariant, setDockFloorVariant] = useState<FloorBayType>('CD');
-  const [hoveredDockIdx, setHoveredDockIdx] = useState<number | null>(null);
   const [hoveredSlot, setHoveredSlot] = useState<{
     kind: CassetteSlotKind;
     index: number;
@@ -197,15 +222,14 @@ export function RealityViewport360({
   const [bouncingDockIdxs, setBouncingDockIdxs] = useState<number[]>([]);
   const [activeSwaps, setActiveSwaps] = useState<Record<string, ActiveGenieSwap>>({});
   const [lockedSlots, setLockedSlots] = useState<Record<string, number>>({});
-  const [containerSize, setContainerSize] = useState<{ w: number; h: number }>({ w: 920, h: 580 });
-  const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
-  const [hudHidden, setHudHidden] = useState<boolean>(false);
 
   const swapSeqRef = useRef<number>(0);
+  const transitionTimerRef = useRef<number | null>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
   const dragRef = useRef<{
     active: boolean;
     lastX: number;
-    lastY: number;
     accumDx: number;
     startPanX: number;
     startPanY: number;
@@ -214,35 +238,25 @@ export function RealityViewport360({
   }>({
     active: false,
     lastX: 0,
-    lastY: 0,
     accumDx: 0,
     startPanX: 0,
     startPanY: 0,
     startClientX: 0,
     startClientY: 0,
   });
-  const wheelAccumRef = useRef<number>(0);
 
-  const isBaseFullOrbit = config.presetId === 'base';
-  const isMultiSidePreset = !isBaseFullOrbit && config.walls.right.length > 0;
   const activePreset = HOUSE_PRESETS[config.presetId];
-  const presetPlate = PRESET_EXTERIOR_PHOTOS[config.presetId];
+  const isBaseCompound = config.presetId === 'base';
+  const isOnePiece = config.presetId === 'one-piece';
+  const rotationAllowed = isPresetRotationAllowed(config.presetId);
+  const isLiveSteelSpec = config.specSystem === 'jackshill-live';
 
-  // Normalized cassette arrays for ALL 4 families (Lower, Upper, Roof, Floor)
-  const upperWalls = useMemo(
-    () => normalizeUpperWalls(config.walls, config.upperWalls),
-    [config.walls, config.upperWalls],
-  );
-  const roofBays = useMemo(
-    () => normalizeRoofBays(config.walls.front.length, config.roofBays),
-    [config.walls.front.length, config.roofBays],
-  );
-  const floorBays = useMemo(
-    () => normalizeFloorBays(config.walls.front.length, config.floorBays),
-    [config.walls.front.length, config.floorBays],
-  );
+  // Notify parent whenever the active Street View node changes
+  useEffect(() => {
+    onActiveNodeChange?.(activeNode);
+  }, [activeNode, onActiveNodeChange]);
 
-  // Track exact container pixel size so object-cover facade plane projection never drifts
+  // Measure container accurately so Street View ground arrows and cassette overlays lock to object-cover coordinates
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -260,24 +274,119 @@ export function RealityViewport360({
     }
     window.addEventListener('resize', syncSize);
     return () => window.removeEventListener('resize', syncSize);
-  }, []);
+  }, [isFullscreen]);
 
-  // Reset orbital state cleanly when switching presets
+  // Reset cleanly on preset change
   useEffect(() => {
-    setStationIndex(0);
-    setPresetSideIndex(0);
-    setAutoOrbit(false);
-    setViewEngineOverride('auto');
+    const firstId = tourNodes[0]?.id ?? 'south-overview';
+    setInternalNodeId(firstId);
+    onSelectNode?.(firstId);
+    setAutoTour(false);
     setCompareCurtain(false);
+    setShowAllCassettes(false);
+    setBuilderMode(false);
+    setBuilderWall('front');
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setDragParallaxPx(0);
     setHoveredSlot(null);
     setActiveSwaps({});
     setLockedSlots({});
+    setEquippedDock(null);
   }, [config.presetId]);
 
-  const applyZoom = (nextZoomRaw: number) => {
-    const nextZoom = clampZoomLevel(nextZoomRaw);
+  // Sync native Blue Hour node automatically whenever the active model includes a dusk viewpoint
+  useEffect(() => {
+    const duskNode = tourNodes.find((n) => n.isNativeDusk);
+    if (!duskNode) return;
+    if (sunPreset === 'dusk' && activeNode.id !== duskNode.id) {
+      setInternalNodeId(duskNode.id);
+      onSelectNode?.(duskNode.id);
+    } else if (sunPreset !== 'dusk' && activeNode.id === duskNode.id) {
+      const homeId = tourNodes[0]?.id ?? 'south-overview';
+      setInternalNodeId(homeId);
+      onSelectNode?.(homeId);
+    }
+  }, [sunPreset, tourNodes]);
+
+  // Lock body scroll in fullscreen lightbox and close on Escape
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isFullscreen]);
+
+  const navigateToNode = useCallback(
+    (targetId: string, direction: DollyDirection = 'in') => {
+      if (!tourNodes.some((n) => n.id === targetId)) return;
+      if (targetId === activeNode.id) return;
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      if (!prefersReduced) {
+        if (transitionTimerRef.current) {
+          window.clearTimeout(transitionTimerRef.current);
+        }
+        setOutgoingTransition({ nodeId: activeNode.id, direction });
+        transitionTimerRef.current = window.setTimeout(() => {
+          setOutgoingTransition(null);
+        }, DOLLY_DURATION_MS);
+      }
+
+      setInternalNodeId(targetId);
+      onSelectNode?.(targetId);
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      setDragParallaxPx(0);
+      setHoveredSlot(null);
+      setCompareCurtain(false);
+
+      const targetNode = tourNodes.find((n) => n.id === targetId);
+      if (targetNode?.isNativeDusk) {
+        onSyncSunPreset?.('dusk');
+      } else if (activeNode.isNativeDusk && sunPreset === 'dusk') {
+        onSyncSunPreset?.('morning');
+      }
+    },
+    [activeNode.id, activeNode.isNativeDusk, onSelectNode, onSyncSunPreset, sunPreset, tourNodes],
+  );
+
+  const stepOrbit = useCallback(
+    (delta: 1 | -1) => {
+      if (!rotationAllowed) return;
+      setAutoTour(false);
+      const nextId = stepStreetViewNodeId(tourNodes, activeNode.id, delta);
+      navigateToNode(nextId, delta > 0 ? 'right' : 'left');
+    },
+    [activeNode.id, navigateToNode, rotationAllowed, tourNodes],
+  );
+
+  // Calm automated Street View tour across viewpoints (disabled when preset rotation is locked)
+  useEffect(() => {
+    if (!autoTour || !rotationAllowed) {
+      if (autoTour && !rotationAllowed) setAutoTour(false);
+      return;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setAutoTour(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const nextId = stepStreetViewNodeId(tourNodes, activeNode.id, 1);
+      navigateToNode(nextId, 'right');
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [autoTour, activeNode.id, navigateToNode, rotationAllowed, tourNodes]);
+
+  const applyZoom = useCallback((nextZoomRaw: number) => {
+    const nextZoom = clampStreetViewZoom(nextZoomRaw);
     setZoom(nextZoom);
     if (nextZoom <= 1.02) {
       setPan({ x: 0, y: 0 });
@@ -287,78 +396,57 @@ export function RealityViewport360({
         y: clampPanPercent(prev.y, nextZoom),
       }));
     }
-  };
+  }, []);
 
-  // Calm auto-orbit across 360° stations (works for Base AND multi-sided presets!)
-  useEffect(() => {
-    if (!autoOrbit || viewMode !== 'orbit') return;
-    if (!isBaseFullOrbit && !isMultiSidePreset) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      setAutoOrbit(false);
-      return;
+  const handleResetView = useCallback(() => {
+    setAutoTour(false);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setDragParallaxPx(0);
+    setHoveredSlot(null);
+    setEquippedDock(null);
+    setCompareCurtain(false);
+    setShowAllCassettes(false);
+    const homeId = tourNodes[0]?.id ?? 'south-overview';
+    if (activeNode.id !== homeId) {
+      navigateToNode(homeId, 'out');
     }
-    const timer = window.setInterval(() => {
-      if (isBaseFullOrbit) {
-        setStationIndex((prev) => (prev + 1) % REALITY_ORBIT_FRAMES.length);
-      } else {
-        setPresetSideIndex((prev) => (prev + 1) % MULTI_SIDE_ORBIT.length);
-      }
-    }, 2400);
-    return () => window.clearInterval(timer);
-  }, [autoOrbit, viewMode, isBaseFullOrbit, isMultiSidePreset]);
+  }, [activeNode.id, navigateToNode, tourNodes]);
 
-  // Permanently mounted photographic backdrop plates
-  const mountedPlates = useMemo(() => {
-    const list: { key: string; src: string; alt: string; isNativeDusk?: boolean }[] = [];
-    if (isBaseFullOrbit) {
-      for (const frame of REALITY_ORBIT_FRAMES) {
-        list.push({ key: `orbit-${frame.id}`, src: frame.src, alt: frame.alt });
-      }
-      list.push({
-        key: 'special-aerial',
-        src: REALITY_SPECIAL_VIEWS.aerial.src,
-        alt: REALITY_SPECIAL_VIEWS.aerial.alt,
-      });
-      list.push({
-        key: 'special-dusk',
-        src: REALITY_SPECIAL_VIEWS.dusk.src,
-        alt: REALITY_SPECIAL_VIEWS.dusk.alt,
-        isNativeDusk: true,
-      });
-    } else {
-      list.push({
-        key: `preset-${config.presetId}`,
-        src: presetPlate.src,
-        alt: presetPlate.alt,
-      });
-    }
-    list.push({
-      key: 'special-inside',
-      src: REALITY_SPECIAL_VIEWS.inside.src,
-      alt: REALITY_SPECIAL_VIEWS.inside.alt,
-    });
-    return list;
-  }, [isBaseFullOrbit, config.presetId, presetPlate]);
+  const handleDownloadActivePhoto = useCallback(() => {
+    const link = document.createElement('a');
+    link.href = activeNode.src;
+    link.download = `modular-timber-${config.presetId}-${activeNode.id}.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, [activeNode.id, activeNode.src, config.presetId]);
 
-  const currentStation = REALITY_ORBIT_FRAMES[stationIndex] ?? REALITY_ORBIT_FRAMES[0];
-  const currentMultiSide = MULTI_SIDE_ORBIT[presetSideIndex] ?? MULTI_SIDE_ORBIT[0];
+  // Normalized cassette arrays for optional live 4-band overlay on calibrated plates
+  const upperWalls = useMemo(
+    () => normalizeUpperWalls(config.walls, config.upperWalls),
+    [config.walls, config.upperWalls],
+  );
+  const roofBays = useMemo(
+    () => normalizeRoofBays(config.walls.front.length, config.roofBays),
+    [config.walls.front.length, config.roofBays],
+  );
+  const floorBays = useMemo(
+    () => normalizeFloorBays(config.walls.front.length, config.floorBays),
+    [config.walls.front.length, config.floorBays],
+  );
 
-  const activePlateKey = useMemo(() => {
-    if (viewMode === 'inside' || viewMode === 'cutaway') return 'special-inside';
-    if (viewMode === 'aerial' && isBaseFullOrbit) return 'special-aerial';
-    if (viewMode === 'dusk' && isBaseFullOrbit) return 'special-dusk';
-    if (isBaseFullOrbit) return `orbit-${currentStation.id}`;
-    return `preset-${config.presetId}`;
-  }, [viewMode, isBaseFullOrbit, currentStation.id, config.presetId]);
+  const isResizedFromPreset =
+    config.walls.front.length !== activePreset.baysX ||
+    Math.max(0, config.walls.right.length) !== activePreset.baysZ;
 
-  // Active perspective-mapped facade plane for the live 4-band cassette stage
   const facadePlane = useMemo(() => {
-    if (viewMode === 'inside' || viewMode === 'cutaway') return null;
-    const overrideSide: WallSide | undefined = isMultiSidePreset ? currentMultiSide.side : undefined;
-    return getRealityFacadePlane(config.presetId, currentStation.id, viewMode, overrideSide);
-  }, [config.presetId, currentStation.id, viewMode, isMultiSidePreset, currentMultiSide.side]);
+    if (!activeNode.facadeStationId || activeNode.category === 'interior') return null;
+    const viewModeArg = activeNode.category === 'dusk' ? 'dusk' : 'orbit';
+    return getRealityFacadePlane(config.presetId, activeNode.facadeStationId, viewModeArg);
+  }, [activeNode.category, activeNode.facadeStationId, config.presetId]);
 
-  const activeSide: WallSide = facadePlane?.wallSide ?? (isMultiSidePreset ? currentMultiSide.side : 'front');
+  const activeSide: WallSide = facadePlane?.wallSide ?? 'front';
   const activeLowerBays: WallBayType[] = config.walls[activeSide]?.length
     ? config.walls[activeSide]
     : config.walls.front;
@@ -375,10 +463,6 @@ export function RealityViewport360({
     [bayCount, floorBays],
   );
 
-  const HOMO_W = 400;
-  const HOMO_H = 260;
-
-  // Project the 4-band facade plane through exact object-cover viewport coordinates + 4-corner matrix3d homography
   const projectedStage = useMemo(() => {
     if (!facadePlane) return null;
     const totalImgH = Math.max(
@@ -420,57 +504,7 @@ export function RealityViewport360({
     };
   }, [facadePlane, containerSize.w, containerSize.h]);
 
-  // Project optional adjacent 3/4 flank wall (Base Hero 3/4 Left Flank & Square 40x40 Left Wall)
-  const secondaryPlane = facadePlane?.secondaryPlane ?? null;
-  const secondarySide: WallSide | null = secondaryPlane?.wallSide ?? null;
-  const secondaryLowerBays: WallBayType[] = secondarySide
-    ? config.walls[secondarySide]
-    : [];
-  const secondaryUpperBays: UpperBayType[] = secondarySide
-    ? upperWalls[secondarySide]
-    : [];
-  const projectedSecondaryStage = useMemo(() => {
-    if (!secondaryPlane || secondaryLowerBays.length === 0) return null;
-    const totalImgH = Math.max(
-      1,
-      secondaryPlane.floorTopPct + secondaryPlane.floorHeightPct - secondaryPlane.roofTopPct,
-    );
-    const tl = projectImageCoordToCoverViewport(
-      secondaryPlane.leftPct,
-      secondaryPlane.roofTopPct,
-      containerSize.w,
-      containerSize.h,
-      16 / 9,
-    );
-    const br = projectImageCoordToCoverViewport(
-      secondaryPlane.leftPct + secondaryPlane.widthPct,
-      secondaryPlane.floorTopPct + secondaryPlane.floorHeightPct,
-      containerSize.w,
-      containerSize.h,
-      16 / 9,
-    );
-    const homographyMatrix = secondaryPlane.quad
-      ? computeHomographyMatrix3d(
-          HOMO_W,
-          HOMO_H,
-          projectQuadToCoverViewportPx(secondaryPlane.quad, containerSize.w, containerSize.h, 16 / 9),
-        )
-      : null;
-
-    return {
-      leftPct: tl.xPct,
-      topPct: tl.yPct,
-      widthPct: Math.max(6, br.xPct - tl.xPct),
-      heightPct: Math.max(10, br.yPct - tl.yPct),
-      homographyMatrix,
-      roofSharePct: (secondaryPlane.roofHeightPct / totalImgH) * 100,
-      upperSharePct: (secondaryPlane.upperHeightPct / totalImgH) * 100,
-      lowerSharePct: (secondaryPlane.lowerHeightPct / totalImgH) * 100,
-      floorSharePct: (secondaryPlane.floorHeightPct / totalImgH) * 100,
-    };
-  }, [secondaryPlane, secondaryLowerBays.length, containerSize.w, containerSize.h]);
-
-  // Detect ANY cassette change (from direct viewport click OR Inspector Rail) and fire macOS OS X Genie animation!
+  // Trigger Genie swap animation whenever a bay changes while viewing a calibrated elevation
   const prevStateRef = useRef<{
     presetId: string;
     side: WallSide;
@@ -563,7 +597,6 @@ export function RealityViewport360({
     }
 
     prevStateRef.current = nextSnapshot;
-
     if (newSwaps.length === 0) return;
 
     const bounceSet = new Set<number>();
@@ -624,59 +657,63 @@ export function RealityViewport360({
     containerSize.h,
   ]);
 
-  // Station / Elevation navigation
-  const stepStation = (delta: number) => {
-    setAutoOrbit(false);
-    setHasInteracted(true);
-    setHoveredSlot(null);
-    onChangeViewMode('orbit');
-    if (isBaseFullOrbit) {
-      setStationIndex((prev) => {
-        const len = REALITY_ORBIT_FRAMES.length;
-        return (((prev + delta) % len) + len) % len;
-      });
-    } else if (isMultiSidePreset) {
-      setPresetSideIndex((prev) => {
-        const len = MULTI_SIDE_ORBIT.length;
-        return (((prev + delta) % len) + len) % len;
-      });
-    }
-  };
-
+  // Keyboard Street View navigation
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowRight' && viewMode === 'orbit' && (isBaseFullOrbit || isMultiSidePreset)) {
+    if (e.key === 'ArrowRight') {
       e.preventDefault();
-      stepStation(1);
-    } else if (
-      e.key === 'ArrowLeft' &&
-      viewMode === 'orbit' &&
-      (isBaseFullOrbit || isMultiSidePreset)
-    ) {
+      stepOrbit(1);
+    } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      stepStation(-1);
+      stepOrbit(-1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const forwardLink =
+        activeNode.links.find((l) => Math.abs(l.arrowDeg) <= 45) ?? activeNode.links[0];
+      if (forwardLink) navigateToNode(forwardLink.targetId, 'in');
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const backLink = activeNode.links.find((l) => Math.abs(l.arrowDeg) >= 135);
+      if (backLink) navigateToNode(backLink.targetId, 'out');
     } else if (e.key === '+' || e.key === '=') {
       e.preventDefault();
       applyZoom(zoom + 0.35);
     } else if (e.key === '-' || e.key === '_') {
       e.preventDefault();
       applyZoom(zoom - 0.35);
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      handleResetView();
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      setIsFullscreen((v) => !v);
     } else if (e.key === 'h' || e.key === 'H') {
       e.preventDefault();
       setHudHidden((v) => !v);
     }
   };
 
+  // Pointer + multi-touch pinch-to-zoom + smooth 2D pan + horizontal Street View drag orbit
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, [role="slider"]')) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    setAutoOrbit(false);
-    setHasInteracted(true);
-    setIsDragging(true);
+
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(e.pointerId);
+
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStartRef.current = { dist: Math.max(10, dist), zoom };
+      dragRef.current.active = false;
+      setIsDragging(false);
+      return;
+    }
+
+    setAutoTour(false);
+    setIsDragging(true);
     dragRef.current = {
       active: true,
       lastX: e.clientX,
-      lastY: e.clientY,
       accumDx: 0,
       startPanX: pan.x,
       startPanY: pan.y,
@@ -686,6 +723,19 @@ export function RealityViewport360({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    // Pinch-to-zoom on touch screens
+    if (pointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const ratio = dist / pinchStartRef.current.dist;
+      applyZoom(pinchStartRef.current.zoom * ratio);
+      return;
+    }
+
     const ds = dragRef.current;
     if (!ds.active) return;
 
@@ -701,81 +751,58 @@ export function RealityViewport360({
       return;
     }
 
-    if (viewMode !== 'orbit' || (!isBaseFullOrbit && !isMultiSidePreset)) return;
+    if (!rotationAllowed) {
+      return;
+    }
 
     const frameDx = e.clientX - ds.lastX;
     ds.lastX = e.clientX;
     ds.accumDx += frameDx;
 
-    const stepPx = Math.max(76, Math.round(containerSize.w * 0.105));
+    const stepPx = Math.max(82, Math.round(containerSize.w * 0.11));
+    // Tactile optical parallax feedback while dragging toward the next angle
+    setDragParallaxPx(Math.max(-22, Math.min(22, (ds.accumDx / stepPx) * 18)));
+
     const { steps, remainderPx } = computeDragStationStep(ds.accumDx, stepPx);
     if (steps !== 0) {
       ds.accumDx = remainderPx;
-      setHoveredSlot(null);
-      stepStation(steps > 0 ? 1 : -1);
+      setDragParallaxPx(0);
+      stepOrbit(steps > 0 ? -1 : 1);
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
     const ds = dragRef.current;
-    if (!ds.active) return;
-    ds.active = false;
-    setIsDragging(false);
+    if (ds.active) {
+      ds.active = false;
+      setIsDragging(false);
+      setDragParallaxPx(0);
+    }
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
-      // Ignore already released capture
+      // Ignore already released pointer
     }
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey) {
+    if (e.ctrlKey || e.metaKey || zoom > 1.02) {
       e.preventDefault();
-      applyZoom(zoom - e.deltaY * 0.004);
-      return;
-    }
-    if (
-      viewMode === 'orbit' &&
-      (isBaseFullOrbit || isMultiSidePreset) &&
-      zoom <= 1.02 &&
-      Math.abs(e.deltaX) > Math.abs(e.deltaY) &&
-      Math.abs(e.deltaX) > 4
-    ) {
-      e.preventDefault();
-      setAutoOrbit(false);
-      setHasInteracted(true);
-      wheelAccumRef.current += e.deltaX;
-      const { steps, remainderPx } = computeDragStationStep(wheelAccumRef.current, 110);
-      if (steps !== 0) {
-        wheelAccumRef.current = remainderPx;
-        stepStation(steps > 0 ? 1 : -1);
-      }
+      applyZoom(zoom - e.deltaY * 0.0028);
     }
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    if (zoom > 1.1) {
-      applyZoom(1);
-    } else {
-      applyZoom(1.65);
-    }
+    if ((e.target as HTMLElement).closest('button, [role="slider"]')) return;
+    applyZoom(zoom > 1.15 ? 1 : 1.85);
   };
 
-  const handleResetView = () => {
-    setAutoOrbit(false);
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-    setStationIndex(0);
-    setPresetSideIndex(0);
-    setHoveredSlot(null);
-    setEquippedDock(null);
-    onChangeViewMode('orbit');
-  };
-
-  // Click handlers for all 4 cassette bands (respects equipped macOS Dock brush or cycles)
+  // Cassette bay click handlers (for optional photo-overlay bay editing)
   const handleLowerBayClick = (index: number) => {
-    setHasInteracted(true);
     if (equippedDock?.slotKind === 'lower' && equippedDock.lowerType && onSetBayType) {
       if (activeLowerBays[index] === equippedDock.lowerType) {
         onClickBay(activeSide, index);
@@ -788,7 +815,6 @@ export function RealityViewport360({
   };
 
   const handleUpperBayClick = (index: number) => {
-    setHasInteracted(true);
     if (equippedDock?.slotKind === 'upper' && onSetUpperBay) {
       if (activeUpperBays[index] === dockUpperVariant) {
         onClickUpperBay?.(activeSide, index);
@@ -801,7 +827,6 @@ export function RealityViewport360({
   };
 
   const handleRoofBayClick = (index: number) => {
-    setHasInteracted(true);
     if (equippedDock?.slotKind === 'roof' && onSetRoofBay) {
       if (activeRoofBays[index] === dockRoofVariant) {
         onClickRoofBay?.(index);
@@ -814,7 +839,6 @@ export function RealityViewport360({
   };
 
   const handleFloorBayClick = (index: number) => {
-    setHasInteracted(true);
     if (equippedDock?.slotKind === 'floor' && onSetFloorBay) {
       if (activeFloorBays[index] === dockFloorVariant) {
         onClickFloorBay?.(index);
@@ -826,134 +850,52 @@ export function RealityViewport360({
     onClickFloorBay?.(index);
   };
 
-  // Determine when a bay cell should render its opaque live CassetteFace over the photograph:
-  //  - Always on non-Base presets (so Mini, Hall, Front, One-Piece, 40×40 are 100% live & accurate)
-  //  - Always when `showAllCassettes` is toggled ON
-  //  - Always when Bay count is resized from Base default or when Spec/Roof/Upper/Floor changed
-  //  - Always on any individually modified bay or actively animating Genie swap
-  const presetCapability = getPresetRealityCapability(config.presetId);
-  const defaultPresetSideBays = HOUSE_PRESETS[config.presetId].walls[activeSide] ?? [];
-  const effectiveLayers: BuilderLayerVisibility = useMemo(
-    () =>
-      layers ?? {
-        lower: true,
-        clerestory: true,
-        roof: true,
-        terrain: true,
-        interior: true,
-        cutaway: false,
-      },
-    [layers],
-  );
-  const isResizedBase =
-    config.walls.front.length !== activePreset.baysX ||
-    Math.max(0, config.walls.right.length) !== activePreset.baysZ;
-  const requiresLive3DLayer = Boolean(
-    forceLive3D ||
-      foundationOnly ||
-      effectiveLayers.cutaway ||
-      explodedFactor > 0.005 ||
-      !effectiveLayers.lower ||
-      !effectiveLayers.clerestory ||
-      !effectiveLayers.roof ||
-      !effectiveLayers.interior ||
-      !effectiveLayers.terrain,
-  );
-  const isLive3DMode =
-    viewMode !== 'inside' &&
-    (requiresLive3DLayer ||
-      viewEngineOverride === 'live3d' ||
-      (viewEngineOverride === 'auto' && !facadePlane) ||
-      isResizedBase);
-  const isPhotoLocked = Boolean(facadePlane?.photoLocked) && !isLive3DMode;
-  const isLiveSteelSpec = config.specSystem === 'jackshill-live';
-  const isDuskScene = viewMode === 'dusk' || sunPreset === 'dusk';
-
-  useEffect(() => {
-    onEngineActiveChange?.(isLive3DMode);
-  }, [isLive3DMode, onEngineActiveChange]);
-
-  useEffect(() => {
-    if (assemblyTrigger > 0) {
-      setAutoOrbit(false);
-      setCompareCurtain(false);
-      setViewEngineOverride('live3d');
-      if (viewMode === 'inside') {
-        onChangeViewMode('orbit');
-      }
-    }
-  }, [assemblyTrigger, viewMode, onChangeViewMode]);
-
-  const embedded3DCameraView: CameraViewMode = useMemo(() => {
-    if (useExplicitCameraView && cameraView) return cameraView;
-    if (config.presetId === 'one-piece') return 'perspective';
-    if (viewMode === 'aerial' || (isBaseFullOrbit && currentStation.id === 'aerial-270')) {
-      return 'aerial-nw';
-    }
-    switch (activeSide) {
-      case 'right':
-        return 'right-elev';
-      case 'rear':
-        return 'rear-elev';
-      case 'left':
-        return 'left-elev';
-      case 'front':
-      default:
-        return 'hero';
-    }
-  }, [useExplicitCameraView, cameraView, config.presetId, viewMode, activeSide, isBaseFullOrbit, currentStation.id]);
-
   const lowerDims = getInvariantCassetteDims('lower', config.specSystem);
   const upperDims = getInvariantCassetteDims('upper', config.specSystem);
   const roofDims = getInvariantCassetteDims('roof', config.specSystem);
   const floorDims = getInvariantCassetteDims('floor', config.specSystem);
+  const defaultPresetSideBays = HOUSE_PRESETS[config.presetId].walls[activeSide] ?? [];
+  const isDuskScene = Boolean(activeNode.isNativeDusk) || sunPreset === 'dusk';
+  const stageCenterPct = projectedStage
+    ? Math.max(12, Math.min(88, projectedStage.leftPct + projectedStage.widthPct * 0.5))
+    : 50;
 
-  // Center of active facade plane for default Compare curtain position
-  const stageCenterPct = useMemo(() => {
-    if (!projectedStage) return 50;
-    return Math.max(12, Math.min(88, projectedStage.leftPct + projectedStage.widthPct * 0.5));
-  }, [projectedStage]);
+  const availableBuilderWalls: WallSide[] = activePreset.isOpenRun
+    ? ['front']
+    : (['front', 'right', 'rear', 'left'] as WallSide[]).filter(
+        (s) => (config.walls[s]?.length ?? 0) > 0,
+      );
+  const effectiveBuilderWall: WallSide = availableBuilderWalls.includes(builderWall)
+    ? builderWall
+    : 'front';
+  const builderWallBays = config.walls[effectiveBuilderWall] ?? [];
 
-  useEffect(() => {
-    if (compareCurtain && isPhotoLocked) {
-      setComparePct(stageCenterPct);
+  const handleToggleBuildMode = (enable: boolean) => {
+    setBuilderMode(enable);
+    setCompareCurtain(false);
+    if (enable) {
+      setAutoTour(false);
+      setShowAllCassettes(Boolean(facadePlane));
+      if (availableBuilderWalls.includes(activeSide)) {
+        setBuilderWall(activeSide);
+      }
+    } else {
+      setShowAllCassettes(false);
+      setEquippedDock(null);
     }
-  }, [compareCurtain, isPhotoLocked, stationIndex, viewMode, config.presetId, stageCenterPct]);
+  };
 
-  const activeMeta = useMemo(() => {
-    if (viewMode === 'aerial' && isBaseFullOrbit) return REALITY_SPECIAL_VIEWS.aerial;
-    if (viewMode === 'inside' || viewMode === 'cutaway') return REALITY_SPECIAL_VIEWS.inside;
-    if (viewMode === 'dusk' && isBaseFullOrbit) return REALITY_SPECIAL_VIEWS.dusk;
-    if (isBaseFullOrbit) {
-      return { title: currentStation.title, subtitle: currentStation.subtitle };
+  const handleBuilderStripBayClick = (index: number) => {
+    if (equippedDock?.slotKind === 'lower' && equippedDock.lowerType && onSetBayType) {
+      if (builderWallBays[index] === equippedDock.lowerType) {
+        onClickBay(effectiveBuilderWall, index);
+      } else {
+        onSetBayType(effectiveBuilderWall, index, equippedDock.lowerType);
+      }
+      return;
     }
-    return {
-      title: `${activePreset.name} · ${isMultiSidePreset ? currentMultiSide.label : 'Front Elevation'}`,
-      subtitle: `${config.walls.front.length}×${Math.max(1, config.walls.right.length)} bays · ${lowerDims.label} lower · ${upperDims.label} upper`,
-    };
-  }, [
-    viewMode,
-    isBaseFullOrbit,
-    currentStation,
-    activePreset.name,
-    isMultiSidePreset,
-    currentMultiSide.label,
-    config.walls.front.length,
-    config.walls.right.length,
-    lowerDims.label,
-    upperDims.label,
-  ]);
-
-  const activeAngleDeg = isBaseFullOrbit
-    ? viewMode === 'orbit'
-      ? currentStation.angleDeg
-      : 0
-    : isMultiSidePreset
-      ? currentMultiSide.angleDeg
-      : 0;
-
-  const showDuskAtmosphereOverlay =
-    (sunPreset === 'dusk' || viewMode === 'dusk') && !(viewMode === 'dusk' && isBaseFullOrbit);
+    onClickBay(effectiveBuilderWall, index);
+  };
 
   const renderGhostFace = (slotKind: CassetteSlotKind, value: string) => {
     if (slotKind === 'lower') {
@@ -967,13 +909,7 @@ export function RealityViewport360({
       );
     }
     if (slotKind === 'upper') {
-      return (
-        <UpperCassetteFace
-          type={value as UpperBayType}
-          isDusk={isDuskScene}
-          showCodeTag
-        />
-      );
+      return <UpperCassetteFace type={value as UpperBayType} isDusk={isDuskScene} showCodeTag />;
     }
     if (slotKind === 'roof') {
       return (
@@ -995,24 +931,31 @@ export function RealityViewport360({
     );
   };
 
+  const getLinkTransitionDir = (link: StreetViewLink): DollyDirection => {
+    if (link.kind === 'door' || link.kind === 'drone') return 'in';
+    if (Math.abs(link.arrowDeg) >= 135) return 'out';
+    if (link.arrowDeg <= -35) return 'left';
+    if (link.arrowDeg >= 35) return 'right';
+    return 'in';
+  };
+
+  const showDuskTint = sunPreset === 'dusk' && !activeNode.isNativeDusk;
+  const activeLoaded = Boolean(loadedSrcs[activeNode.src]);
+  const showCassetteDock = Boolean(builderMode || (facadePlane && (showAllCassettes || compareCurtain || equippedDock)));
+
   return (
     <div
       ref={containerRef}
       tabIndex={0}
       role="region"
-      aria-label="Reality View 360° real-life architectural orbital studio with hot-swappable lower, upper, roof, and floor cassettes."
+      aria-label={`Reality Street View — ${activeNode.title}`}
       data-testid="reality-360-viewport"
-      data-orbit-angle={activeAngleDeg}
-      data-station-id={
-        viewMode === 'orbit'
-          ? isBaseFullOrbit
-            ? currentStation.id
-            : `${config.presetId}-${activeSide}`
-          : viewMode
-      }
-      data-view-mode={viewMode}
-      data-spec-system={config.specSystem}
+      data-view-mode={builderMode ? 'build' : 'explore'}
+      data-orbit-angle={activeNode.angleDeg}
+      data-station-id={activeNode.id}
       data-preset-id={config.presetId}
+      data-spec-system={config.specSystem}
+      data-rotation-allowed={rotationAllowed ? 'true' : 'false'}
       onKeyDown={handleKeyDown}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -1021,1219 +964,918 @@ export function RealityViewport360({
       onWheel={handleWheel}
       onDoubleClick={handleDoubleClick}
       style={{ touchAction: zoom > 1.02 ? 'none' : 'pan-y' }}
-      className={`relative w-full h-full overflow-hidden select-none bg-[#131314] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A77A] ${
+      className={`${
+        isFullscreen
+          ? 'fixed inset-0 z-[80] w-screen h-screen rounded-none'
+          : 'relative w-full h-full'
+      } overflow-hidden select-none bg-[#0B0C0D] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A77A] ${
         isDragging
           ? 'cursor-grabbing'
           : zoom > 1.02
             ? 'cursor-move'
-            : (isBaseFullOrbit || isMultiSidePreset) && viewMode === 'orbit'
+            : rotationAllowed
               ? 'cursor-grab'
-              : 'cursor-default'
+              : 'cursor-zoom-in'
       }`}
     >
-      {/* Seamless Live WebGL 3D Elevation Mode (for unphotographed sides, One-Piece, resized bay counts, or user toggle) */}
-      {isLive3DMode ? (
-        <div
-          data-testid="reality-live3d-stage"
-          className="absolute inset-0 z-[4] bg-[#131314]"
-        >
-          <HouseViewport3D
-            config={config}
-            sunPreset={sunPreset}
-            cameraView={embedded3DCameraView}
-            layers={effectiveLayers}
-            placementMode={placementMode}
-            hillsidePitchDeg={hillsidePitchDeg}
-            foundationOnly={foundationOnly}
-            assemblyTrigger={assemblyTrigger}
-            explodedFactor={explodedFactor}
-            onClickBay={onClickBay}
-            onClickUpperBay={onClickUpperBay}
-            onClickRoofBay={onClickRoofBay}
-            onClickFloorBay={onClickFloorBay}
-            selectedBayLabel={selectedBayLabel}
-            hideOverlayHud
-          />
-        </div>
-      ) : (
-      /* GPU Photographic Layer Stack + Exact 4-Corner Homography Cassette Stage */
+      {/* Direct Hero-Guided Photographic Stage */}
       <div
-        className="absolute inset-0 will-change-transform"
-        style={{
-          transform: `scale(${zoom}) translate3d(${pan.x}%, ${pan.y}%, 0)`,
-          transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
+        data-testid="reality-cinema-stage"
+        className="absolute inset-0"
       >
-        {mountedPlates.map((plate) => {
-          const isActive = plate.key === activePlateKey;
-          const plateFilter = plate.isNativeDusk ? 'none' : SUN_GRADE_FILTER[sunPreset];
-          if (failedSrcs[plate.src]) {
-            return isActive ? (
-              <div
-                key={plate.key}
-                className="absolute inset-0 bg-gradient-to-br from-[#2B2D2F] to-[#131314] flex items-center justify-center text-white/80 text-sm"
-              >
-                {activeMeta.title}
-              </div>
-            ) : null;
-          }
-          return (
-            <img
-              key={plate.key}
-              src={plate.src}
-              alt={plate.alt}
-              loading="eager"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              draggable={false}
-              aria-hidden={!isActive}
-              onError={() => setFailedSrcs((prev) => ({ ...prev, [plate.src]: true }))}
-              style={{
-                opacity: isActive ? 1 : 0,
-                zIndex: isActive ? 2 : 1,
-                filter: plateFilter,
-                transition: `opacity ${isDragging ? 140 : 280}ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease`,
-              }}
-              className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none will-change-[opacity]"
+        {/* GPU-Accelerated Photographic Multi-Angle Layer Stack */}
+        <div
+          className="absolute inset-0 will-change-transform"
+          style={{
+            transform: `scale(${zoom}) translate3d(${pan.x}%, ${pan.y}%, 0) translateX(${dragParallaxPx}px)`,
+            transition: isDragging
+              ? 'none'
+              : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+        >
+          {tourNodes.map((node) => {
+            const isActive = node.id === activeNode.id;
+            const isOutgoing = outgoingTransition?.nodeId === node.id;
+            const plateFilter = node.isNativeDusk ? 'none' : SUN_GRADE_FILTER[sunPreset];
+
+            let nodeTransform = 'scale(1)';
+            if (isOutgoing && outgoingTransition) {
+              if (outgoingTransition.direction === 'in') nodeTransform = 'scale(1.06)';
+              else if (outgoingTransition.direction === 'out') nodeTransform = 'scale(0.95)';
+              else if (outgoingTransition.direction === 'right') nodeTransform = 'translateX(-2.2%) scale(1.02)';
+              else if (outgoingTransition.direction === 'left') nodeTransform = 'translateX(2.2%) scale(1.02)';
+            }
+
+            if (failedSrcs[node.src]) {
+              return isActive ? (
+                <div
+                  key={node.id}
+                  className="absolute inset-0 bg-gradient-to-br from-[#232629] to-[#111214] flex flex-col items-center justify-center gap-2 text-white/85 p-6 text-center"
+                >
+                  <Compass className="w-8 h-8 text-[#D9A77A]" aria-hidden="true" />
+                  <p className="font-display text-base font-semibold">{node.title}</p>
+                  <p className="text-xs text-white/65 max-w-md">{node.subtitle}</p>
+                </div>
+              ) : null;
+            }
+
+            return (
+              <img
+                key={node.id}
+                src={node.src}
+                alt={node.alt}
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                draggable={false}
+                aria-hidden={!isActive}
+                onLoad={() => setLoadedSrcs((prev) => ({ ...prev, [node.src]: true }))}
+                onError={() => setFailedSrcs((prev) => ({ ...prev, [node.src]: true }))}
+                style={{
+                  opacity: isActive ? 1 : 0,
+                  zIndex: isActive ? 3 : isOutgoing ? 2 : 1,
+                  transform: nodeTransform,
+                  filter: plateFilter,
+                  transition: `opacity ${DOLLY_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), transform ${DOLLY_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease`,
+                }}
+                className={`absolute inset-0 w-full h-full pointer-events-none select-none will-change-[opacity,transform] ${
+                  isOnePiece && node.category === 'detail' ? 'object-contain bg-[#EAE6DF]' : 'object-cover'
+                }`}
+              />
+            );
+          })}
+
+          {/* Subtle shimmer only while the initial high-res photo is decoding */}
+          {!activeLoaded && !failedSrcs[activeNode.src] && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 z-[4] bg-[#141618] flex items-center justify-center"
+            >
+              <span className="font-mono text-xs text-white/70">
+                Loading high-resolution photograph…
+              </span>
+            </div>
+          )}
+
+          {/* Dusk twilight grade on daytime plates when Dusk lighting is chosen on non-Base presets */}
+          {showDuskTint && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[4] bg-gradient-to-b from-[#161B22]/45 via-[#201E1C]/26 to-[#2B1F14]/24 mix-blend-multiply"
             />
-          );
-        })}
+          )}
 
-        {/* Neutral Warm-Carbon Twilight Grade when Dusk is active on daytime plates (Zero Blue) */}
-        {showDuskAtmosphereOverlay && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[3] bg-gradient-to-b from-[#1A1D21]/45 via-[#22201E]/28 to-[#2C1F14]/25 mix-blend-multiply"
-          />
-        )}
-
-        {/* Screen-space vertical compare clip wrapper guarantees razor-straight wipe line across skewed 3/4 walls */}
-        {facadePlane && projectedStage && !autoOrbit && (
-          <div
-            style={{
-              clipPath:
-                compareCurtain && isPhotoLocked
-                  ? `inset(0 ${100 - comparePct}% 0 0)`
-                  : undefined,
-            }}
-            className="pointer-events-none absolute inset-0 z-[6]"
-          >
-            {/* LIVE 4-BAND 4-CORNER HOMOGRAPHY CASSETTE STAGE (Roof + Upper + Lower + Floor) */}
-            <div
-              data-testid="reality-cassette-stage"
-              data-side={activeSide}
-              data-bays-count={bayCount}
-              data-projection={projectedStage.homographyMatrix ? 'homography-matrix3d' : 'rect'}
-              style={
-                projectedStage.homographyMatrix
-                  ? {
-                      left: 0,
-                      top: 0,
-                      width: `${HOMO_W}px`,
-                      height: `${HOMO_H}px`,
-                      transform: projectedStage.homographyMatrix,
-                      transformOrigin: '0 0',
-                    }
-                  : {
-                      left: `${projectedStage.leftPct}%`,
-                      top: `${projectedStage.topPct}%`,
-                      width: `${projectedStage.widthPct}%`,
-                      height: `${projectedStage.heightPct}%`,
-                    }
-              }
-              className="pointer-events-auto absolute flex flex-col overflow-visible"
-            >
-            {/* 3" Dark Charcoal Galvanized Steel Corner Tubes — ONLY visible in Live Spec (50×98 · 3" Tubes) */}
-            {isLiveSteelSpec && (
-              <>
-                <div
-                  aria-hidden="true"
-                  data-testid="live-spec-steel-tube-left"
-                  title='3×3" Galvanized Steel Corner Tube (Live Spec)'
-                  style={{
-                    top: `${projectedStage.roofSharePct}%`,
-                    height: `${projectedStage.upperSharePct + projectedStage.lowerSharePct}%`,
-                  }}
-                  className="pointer-events-none absolute -left-[3px] w-[5px] bg-gradient-to-r from-[#1A1F24] via-[#3B444E] to-[#1A1F24] border-x border-white/15 z-20 shadow-md"
-                />
-                <div
-                  aria-hidden="true"
-                  data-testid="live-spec-steel-tube-right"
-                  title='3×3" Galvanized Steel Corner Tube (Live Spec)'
-                  style={{
-                    top: `${projectedStage.roofSharePct}%`,
-                    height: `${projectedStage.upperSharePct + projectedStage.lowerSharePct}%`,
-                  }}
-                  className="pointer-events-none absolute -right-[3px] w-[5px] bg-gradient-to-r from-[#1A1F24] via-[#3B444E] to-[#1A1F24] border-x border-white/15 z-20 shadow-md"
-                />
-              </>
-            )}
-
-            {/* BAND 1: DISCRETE 50" ROOF CASSETTES (RF: ZN / SK / IN) */}
-            <div
-              data-testid="reality-band-roof"
-              style={{
-                height: `${projectedStage.roofSharePct}%`,
-                gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
-              }}
-              className="grid w-full shrink-0 gap-0 overflow-visible"
-            >
-              {activeRoofBays.map((roofType, idx) => {
-                const slotKey = `roof-${idx}`;
-                const swap = activeSwaps[slotKey];
-                const isLocked = Boolean(lockedSlots[slotKey]);
-                const isModified = roofType !== 'ZN' || !config.roofOn;
-                const renderOpaque =
-                  !isPhotoLocked ||
-                  isResizedBase ||
-                  showAllCassettes ||
-                  compareCurtain ||
-                  isModified ||
-                  Boolean(swap) ||
-                  equippedDock?.slotKind === 'roof';
-                const meta = ROOF_VARIANT_META[roofType];
-                return (
-                  <button
-                    key={slotKey}
-                    type="button"
-                    data-testid={`reality-slot-roof-${idx}`}
-                    data-cassette-code={roofType}
-                    data-slot-kind="roof"
-                    data-invariant-dims={roofDims.label}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleRoofBayClick(idx);
-                    }}
-                    onMouseEnter={() =>
-                      setHoveredSlot({
-                        kind: 'roof',
-                        index: idx,
-                        code: roofType,
-                        title: `Roof Cassette RF${idx + 1} · ${meta.name}`,
-                        dims: `${roofDims.label} ${roofDims.orientationLabel}`,
-                      })
-                    }
-                    onMouseLeave={() => setHoveredSlot(null)}
-                    aria-label={`Roof Cassette ${idx + 1}: ${meta.name} (${roofType}, ${roofDims.label} ${roofDims.orientationLabel}). Click to swap roof cassette`}
-                    className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white overflow-visible ${
-                      isLocked ? 'animate-cassette-lock' : ''
-                    }`}
-                  >
-                    {/* Active Incoming / Resting Roof Cassette Face */}
-                    <div
-                      key={swap ? `in-${swap.id}` : `rest-${roofType}`}
-                      style={
-                        swap
-                          ? ({
-                              '--genie-dx': `${swap.inDxPx}px`,
-                              '--genie-dy': `${swap.inDyPx}px`,
-                              '--genie-skew': `${swap.inSkewDeg}deg`,
-                            } as React.CSSProperties)
-                          : undefined
-                      }
-                      className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
-                        renderOpaque
-                          ? 'opacity-100'
-                          : 'opacity-0 group-hover:opacity-95 transition-opacity duration-150'
-                      }`}
-                    >
-                      {config.roofOn ? (
-                        <RoofCassetteFace
-                          type={roofType}
-                          isDusk={isDuskScene}
-                          isAerial={facadePlane.isAerial}
-                          showCodeTag={showAllCassettes || isModified || equippedDock?.slotKind === 'roof'}
-                        />
-                      ) : (
-                        <div className="w-full h-full border border-dashed border-white/60 bg-black/25 flex items-center justify-center">
-                          <span className="font-mono text-[7px] text-white/85">OPEN</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Outgoing macOS OS X Genie Ghost funneling down into the Dock */}
-                    {swap && (
-                      <div
-                        key={`out-${swap.id}`}
-                        aria-hidden="true"
-                        data-testid={`genie-ghost-${slotKey}`}
-                        style={
-                          {
-                            '--genie-dx': `${swap.outDxPx}px`,
-                            '--genie-dy': `${swap.outDyPx}px`,
-                            '--genie-skew': `${swap.outSkewDeg}deg`,
-                          } as React.CSSProperties
-                        }
-                        className="pointer-events-none absolute inset-0 z-30 animate-macos-genie-out"
-                      >
-                        {renderGhostFace('roof', swap.fromValue)}
-                      </div>
-                    )}
-
-                    {/* Crisp hover reticle */}
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute inset-0 border transition-colors ${
-                        equippedDock?.slotKind === 'roof'
-                          ? 'border-[#D9A77A]/85 group-hover:border-white group-hover:bg-white/10'
-                          : 'border-transparent group-hover:border-white/90'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* BAND 2: LEVEL 50×26" UPPER CLERESTORY CASSETTES (UP: UG / UL / US) */}
-            <div
-              data-testid="reality-band-upper"
-              style={{
-                height: `${projectedStage.upperSharePct}%`,
-                gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
-              }}
-              className="grid w-full shrink-0 gap-0 overflow-visible"
-            >
-              {activeUpperBays.map((upperType, idx) => {
-                const slotKey = `upper-${idx}`;
-                const swap = activeSwaps[slotKey];
-                const isLocked = Boolean(lockedSlots[slotKey]);
-                const isModified = upperType !== 'UG' || !config.upperRow;
-                const renderOpaque =
-                  !isPhotoLocked ||
-                  isResizedBase ||
-                  showAllCassettes ||
-                  compareCurtain ||
-                  isModified ||
-                  Boolean(swap) ||
-                  equippedDock?.slotKind === 'upper';
-                const meta = UPPER_VARIANT_META[upperType];
-                return (
-                  <button
-                    key={slotKey}
-                    type="button"
-                    data-testid={`reality-slot-upper-${idx}`}
-                    data-cassette-code={upperType}
-                    data-slot-kind="upper"
-                    data-invariant-dims={upperDims.label}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleUpperBayClick(idx);
-                    }}
-                    onMouseEnter={() =>
-                      setHoveredSlot({
-                        kind: 'upper',
-                        index: idx,
-                        code: upperType,
-                        title: `Upper Clerestory U${idx + 1} · ${meta.name}`,
-                        dims: upperDims.label,
-                      })
-                    }
-                    onMouseLeave={() => setHoveredSlot(null)}
-                    aria-label={`Upper Clerestory ${idx + 1}: ${meta.name} (${upperType}, ${upperDims.label}). Click to swap upper cassette`}
-                    className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white overflow-visible ${
-                      isLocked ? 'animate-cassette-lock' : ''
-                    }`}
-                  >
-                    <div
-                      key={swap ? `in-${swap.id}` : `rest-${upperType}`}
-                      style={
-                        swap
-                          ? ({
-                              '--genie-dx': `${swap.inDxPx}px`,
-                              '--genie-dy': `${swap.inDyPx}px`,
-                              '--genie-skew': `${swap.inSkewDeg}deg`,
-                            } as React.CSSProperties)
-                          : undefined
-                      }
-                      className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
-                        renderOpaque
-                          ? 'opacity-100'
-                          : 'opacity-0 group-hover:opacity-95 transition-opacity duration-150'
-                      }`}
-                    >
-                      {config.upperRow ? (
-                        <UpperCassetteFace
-                          type={upperType}
-                          isDusk={isDuskScene}
-                          showCodeTag={
-                            showAllCassettes || isModified || equippedDock?.slotKind === 'upper'
-                          }
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-[#3A2F26]/75 border border-dashed border-white/45 flex items-center justify-center">
-                          <span className="font-mono text-[7px] text-white/75">NO UP</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {swap && (
-                      <div
-                        key={`out-${swap.id}`}
-                        aria-hidden="true"
-                        data-testid={`genie-ghost-${slotKey}`}
-                        style={
-                          {
-                            '--genie-dx': `${swap.outDxPx}px`,
-                            '--genie-dy': `${swap.outDyPx}px`,
-                            '--genie-skew': `${swap.outSkewDeg}deg`,
-                          } as React.CSSProperties
-                        }
-                        className="pointer-events-none absolute inset-0 z-30 animate-macos-genie-out"
-                      >
-                        {renderGhostFace('upper', swap.fromValue)}
-                      </div>
-                    )}
-
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute inset-0 border transition-colors ${
-                        equippedDock?.slotKind === 'upper'
-                          ? 'border-[#D9A77A]/85 group-hover:border-white group-hover:bg-white/10'
-                          : 'border-transparent group-hover:border-white/90'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* BAND 3: FULL-HEIGHT 50×90" / 50×98" LOWER WALL CASSETTES (SO / GL / LV / DR / SV) */}
-            <div
-              data-testid="reality-band-lower"
-              style={{
-                height: `${projectedStage.lowerSharePct}%`,
-                gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
-              }}
-              className="grid w-full shrink-0 gap-0 overflow-visible"
-            >
-              {activeLowerBays.map((bayType, idx) => {
-                const slotKey = `lower-${idx}`;
-                const swap = activeSwaps[slotKey];
-                const isLocked = Boolean(lockedSlots[slotKey]);
-                const defaultSideBay = defaultPresetSideBays[idx] ?? 'SO';
-                const isModified = bayType !== defaultSideBay;
-                const renderOpaque =
-                  showAllCassettes ||
-                  compareCurtain ||
-                  isModified ||
-                  Boolean(swap);
-                return (
-                  <button
-                    key={slotKey}
-                    type="button"
-                    data-testid={`reality-slot-lower-${idx}`}
-                    data-cassette-code={bayType}
-                    data-slot-kind="lower"
-                    data-invariant-dims={lowerDims.label}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleLowerBayClick(idx);
-                    }}
-                    onMouseEnter={() =>
-                      setHoveredSlot({
-                        kind: 'lower',
-                        index: idx,
-                        code: bayType,
-                        title: `Lower Bay ${activeSide[0].toUpperCase()}${idx + 1} · ${BAY_LABELS[bayType]}`,
-                        dims: lowerDims.label,
-                      })
-                    }
-                    onMouseLeave={() => setHoveredSlot(null)}
-                    aria-label={`Lower Wall Bay ${idx + 1}: ${BAY_LABELS[bayType]} (${bayType}, ${lowerDims.label}). Click to swap lower cassette`}
-                    className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white overflow-visible ${
-                      isLocked ? 'animate-cassette-lock' : ''
-                    }`}
-                  >
-                    <div
-                      key={swap ? `in-${swap.id}` : `rest-${bayType}`}
-                      style={
-                        swap
-                          ? ({
-                              '--genie-dx': `${swap.inDxPx}px`,
-                              '--genie-dy': `${swap.inDyPx}px`,
-                              '--genie-skew': `${swap.inSkewDeg}deg`,
-                            } as React.CSSProperties)
-                          : undefined
-                      }
-                      className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
-                        renderOpaque
-                          ? 'opacity-100'
-                          : 'opacity-0 group-hover:opacity-95 transition-opacity duration-150'
-                      }`}
-                    >
-                      <LowerCassetteFace
-                        type={bayType}
-                        isDusk={isDuskScene}
-                        isLiveSpec={isLiveSteelSpec}
-                        showCodeTag={
-                          showAllCassettes || isModified || equippedDock?.slotKind === 'lower'
-                        }
-                      />
-                    </div>
-
-                    {swap && (
-                      <div
-                        key={`out-${swap.id}`}
-                        aria-hidden="true"
-                        data-testid={`genie-ghost-${slotKey}`}
-                        style={
-                          {
-                            '--genie-dx': `${swap.outDxPx}px`,
-                            '--genie-dy': `${swap.outDyPx}px`,
-                            '--genie-skew': `${swap.outSkewDeg}deg`,
-                          } as React.CSSProperties
-                        }
-                        className="pointer-events-none absolute inset-0 z-30 animate-macos-genie-out"
-                      >
-                        {renderGhostFace('lower', swap.fromValue)}
-                      </div>
-                    )}
-
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute inset-0 border transition-colors ${
-                        equippedDock?.slotKind === 'lower'
-                          ? 'border-[#D9A77A]/80 group-hover:border-white group-hover:bg-white/10'
-                          : 'border-transparent group-hover:border-white/90'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* BAND 4: DISCRETE 50" FLOOR CASSETTES (FL: PL / CD / CN) */}
-            <div
-              data-testid="reality-band-floor"
-              style={{
-                height: `${projectedStage.floorSharePct}%`,
-                gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
-              }}
-              className="grid w-full shrink-0 gap-0 overflow-visible"
-            >
-              {activeFloorBays.map((floorType, idx) => {
-                const slotKey = `floor-${idx}`;
-                const swap = activeSwaps[slotKey];
-                const isLocked = Boolean(lockedSlots[slotKey]);
-                const isModified = floorType !== 'PL' || config.floorType === 'ply-cassettes';
-                const renderOpaque =
-                  !isPhotoLocked ||
-                  isResizedBase ||
-                  showAllCassettes ||
-                  compareCurtain ||
-                  isModified ||
-                  Boolean(swap) ||
-                  equippedDock?.slotKind === 'floor';
-                const meta = FLOOR_VARIANT_META[floorType];
-                return (
-                  <button
-                    key={slotKey}
-                    type="button"
-                    data-testid={`reality-slot-floor-${idx}`}
-                    data-cassette-code={floorType}
-                    data-slot-kind="floor"
-                    data-invariant-dims={floorDims.label}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleFloorBayClick(idx);
-                    }}
-                    onMouseEnter={() =>
-                      setHoveredSlot({
-                        kind: 'floor',
-                        index: idx,
-                        code: floorType,
-                        title: `Floor Cassette FL${idx + 1} · ${meta.name}`,
-                        dims: `${floorDims.label} ${floorDims.orientationLabel}`,
-                      })
-                    }
-                    onMouseLeave={() => setHoveredSlot(null)}
-                    aria-label={`Floor Cassette ${idx + 1}: ${meta.name} (${floorType}, ${floorDims.label} ${floorDims.orientationLabel}). Click to swap floor cassette`}
-                    className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white overflow-visible ${
-                      isLocked ? 'animate-cassette-lock' : ''
-                    }`}
-                  >
-                    <div
-                      key={swap ? `in-${swap.id}` : `rest-${floorType}`}
-                      style={
-                        swap
-                          ? ({
-                              '--genie-dx': `${swap.inDxPx}px`,
-                              '--genie-dy': `${swap.inDyPx}px`,
-                              '--genie-skew': `${swap.inSkewDeg}deg`,
-                            } as React.CSSProperties)
-                          : undefined
-                      }
-                      className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
-                        renderOpaque
-                          ? 'opacity-100'
-                          : 'opacity-0 group-hover:opacity-95 transition-opacity duration-150'
-                      }`}
-                    >
-                      <FloorCassetteFace
-                        type={floorType}
-                        foundation={config.floorType}
-                        isDusk={isDuskScene}
-                        showCodeTag={
-                          showAllCassettes || isModified || equippedDock?.slotKind === 'floor'
-                        }
-                      />
-                    </div>
-
-                    {swap && (
-                      <div
-                        key={`out-${swap.id}`}
-                        aria-hidden="true"
-                        data-testid={`genie-ghost-${slotKey}`}
-                        style={
-                          {
-                            '--genie-dx': `${swap.outDxPx}px`,
-                            '--genie-dy': `${swap.outDyPx}px`,
-                            '--genie-skew': `${swap.outSkewDeg}deg`,
-                          } as React.CSSProperties
-                        }
-                        className="pointer-events-none absolute inset-0 z-30 animate-macos-genie-out"
-                      >
-                        {renderGhostFace('floor', swap.fromValue)}
-                      </div>
-                    )}
-
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute inset-0 border transition-colors ${
-                        equippedDock?.slotKind === 'floor'
-                          ? 'border-[#D9A77A]/85 group-hover:border-white group-hover:bg-white/10'
-                          : 'border-transparent group-hover:border-white/90'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          </div>
-        )}
-
-        {/* DUAL-WALL SECONDARY FLANK STAGE (Base Hero 3/4 Left Flank & Square 40x40 Left Wall — 4-Corner Homography) */}
-        {secondaryPlane &&
-          secondarySide &&
-          projectedSecondaryStage &&
-          !autoOrbit && (
+          {/* Optional Interactive 4-Band Cassette Hot-Swap Stage (Only shown when editing bays / comparing) */}
+          {facadePlane && projectedStage && !autoTour && (showAllCassettes || compareCurtain || equippedDock || Object.keys(activeSwaps).length > 0) && (
             <div
               style={{
                 clipPath:
-                  compareCurtain && isPhotoLocked
+                  compareCurtain
                     ? `inset(0 ${100 - comparePct}% 0 0)`
                     : undefined,
               }}
-              className="pointer-events-none absolute inset-0 z-[5]"
+              className="pointer-events-none absolute inset-0 z-[6]"
             >
-            <div
-              data-testid="reality-secondary-stage"
-              data-side={secondarySide}
-              data-bays-count={secondaryLowerBays.length}
-              data-projection={projectedSecondaryStage.homographyMatrix ? 'homography-matrix3d' : 'rect'}
-              style={
-                projectedSecondaryStage.homographyMatrix
-                  ? {
-                      left: 0,
-                      top: 0,
-                      width: `${HOMO_W}px`,
-                      height: `${HOMO_H}px`,
-                      transform: projectedSecondaryStage.homographyMatrix,
-                      transformOrigin: '0 0',
-                    }
-                  : {
-                      left: `${projectedSecondaryStage.leftPct}%`,
-                      top: `${projectedSecondaryStage.topPct}%`,
-                      width: `${projectedSecondaryStage.widthPct}%`,
-                      height: `${projectedSecondaryStage.heightPct}%`,
-                    }
-              }
-              className="pointer-events-auto absolute flex flex-col overflow-visible"
-            >
-              {/* Spacer matching roof band */}
-              <div style={{ height: `${projectedSecondaryStage.roofSharePct}%` }} className="w-full shrink-0" />
-
-              {/* Secondary Upper Clerestory Band */}
               <div
-                style={{
-                  height: `${projectedSecondaryStage.upperSharePct}%`,
-                  gridTemplateColumns: `repeat(${secondaryUpperBays.length}, minmax(0, 1fr))`,
-                }}
-                className="grid w-full shrink-0 gap-0"
-              >
-                {secondaryUpperBays.map((upperType, idx) => {
-                  const isModified = upperType !== 'UG' || !config.upperRow;
-                  const renderOpaque = showAllCassettes || isModified || equippedDock?.slotKind === 'upper';
-                  const meta = UPPER_VARIANT_META[upperType];
-                  return (
-                    <button
-                      key={`sec-up-${idx}`}
-                      type="button"
-                      data-testid={`reality-secondary-upper-${idx}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setHasInteracted(true);
-                        if (equippedDock?.slotKind === 'upper' && onSetUpperBay) {
-                          onSetUpperBay(secondarySide, idx, dockUpperVariant);
-                        } else {
-                          onClickUpperBay?.(secondarySide, idx);
-                        }
-                      }}
-                      onMouseEnter={() =>
-                        setHoveredSlot({
-                          kind: 'upper',
-                          index: idx,
-                          code: upperType,
-                          title: `Left Flank Upper L${idx + 1} · ${meta.name}`,
-                          dims: upperDims.label,
-                        })
+                data-testid="reality-cassette-stage"
+                data-side={activeSide}
+                data-bays-count={bayCount}
+                style={
+                  projectedStage.homographyMatrix
+                    ? {
+                        left: 0,
+                        top: 0,
+                        width: `${HOMO_W}px`,
+                        height: `${HOMO_H}px`,
+                        transform: projectedStage.homographyMatrix,
+                        transformOrigin: '0 0',
                       }
-                      onMouseLeave={() => setHoveredSlot(null)}
-                      aria-label={`Left Flank Upper ${idx + 1}: ${meta.name}. Click to swap`}
-                      className="group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D9A77A]"
-                    >
-                      <div
-                        className={`w-full h-full ${
-                          renderOpaque
-                            ? 'opacity-95'
-                            : 'opacity-0 group-hover:opacity-95 transition-opacity duration-150'
+                    : {
+                        left: `${projectedStage.leftPct}%`,
+                        top: `${projectedStage.topPct}%`,
+                        width: `${projectedStage.widthPct}%`,
+                        height: `${projectedStage.heightPct}%`,
+                      }
+                }
+                className="pointer-events-auto absolute flex flex-col overflow-visible"
+              >
+                {/* Roof Band */}
+                <div
+                  style={{
+                    height: `${projectedStage.roofSharePct}%`,
+                    gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
+                  }}
+                  className="grid w-full shrink-0 gap-0"
+                >
+                  {activeRoofBays.map((roofType, idx) => {
+                    const slotKey = `roof-${idx}`;
+                    const swap = activeSwaps[slotKey];
+                    const isLocked = Boolean(lockedSlots[slotKey]);
+                    const isModified = roofType !== 'ZN' || !config.roofOn;
+                    const renderOpaque =
+                      isResizedFromPreset ||
+                      showAllCassettes ||
+                      compareCurtain ||
+                      isModified ||
+                      Boolean(swap) ||
+                      equippedDock?.slotKind === 'roof';
+                    const meta = ROOF_VARIANT_META[roofType];
+                    return (
+                      <button
+                        key={slotKey}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRoofBayClick(idx);
+                        }}
+                        onMouseEnter={() =>
+                          setHoveredSlot({
+                            kind: 'roof',
+                            index: idx,
+                            code: roofType,
+                            title: `Roof RF${idx + 1} · ${meta.name}`,
+                            dims: `${roofDims.label} ${roofDims.orientationLabel}`,
+                          })
+                        }
+                        onMouseLeave={() => setHoveredSlot(null)}
+                        aria-label={`Roof bay ${idx + 1}: ${meta.name}. Click to swap`}
+                        className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer ${
+                          isLocked ? 'animate-cassette-lock' : ''
                         }`}
                       >
-                        <UpperCassetteFace type={upperType} isDusk={isDuskScene} showCodeTag={false} />
-                      </div>
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 border border-transparent group-hover:border-[#D9A77A]"
-                      />
-                    </button>
-                  );
-                })}
-              </div>
+                        <div
+                          key={swap ? `in-${swap.id}` : `rest-${roofType}`}
+                          style={
+                            swap
+                              ? ({
+                                  '--genie-dx': `${swap.inDxPx}px`,
+                                  '--genie-dy': `${swap.inDyPx}px`,
+                                  '--genie-skew': `${swap.inSkewDeg}deg`,
+                                } as React.CSSProperties)
+                              : undefined
+                          }
+                          className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
+                            renderOpaque ? 'opacity-100' : 'opacity-0 group-hover:opacity-90'
+                          }`}
+                        >
+                          <RoofCassetteFace
+                            type={roofType}
+                            isDusk={isDuskScene}
+                            isAerial={facadePlane.isAerial}
+                            showCodeTag={showAllCassettes || isModified}
+                          />
+                        </div>
+                        {swap && (
+                          <div
+                            aria-hidden="true"
+                            style={
+                              {
+                                '--genie-dx': `${swap.outDxPx}px`,
+                                '--genie-dy': `${swap.outDyPx}px`,
+                                '--genie-skew': `${swap.outSkewDeg}deg`,
+                              } as React.CSSProperties
+                            }
+                            className="pointer-events-none absolute inset-0 z-30 animate-macos-genie-out"
+                          >
+                            {renderGhostFace('roof', swap.fromValue)}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
 
-              {/* Secondary Lower Wall Band */}
-              <div
-                style={{
-                  height: `${projectedSecondaryStage.lowerSharePct}%`,
-                  gridTemplateColumns: `repeat(${secondaryLowerBays.length}, minmax(0, 1fr))`,
-                }}
-                className="grid w-full shrink-0 gap-0"
-              >
-                {secondaryLowerBays.map((bayType, idx) => {
-                  const defaultSideBay = HOUSE_PRESETS[config.presetId].walls[secondarySide]?.[idx] ?? 'SO';
-                  const isModified = bayType !== defaultSideBay;
-                  const renderOpaque = showAllCassettes || compareCurtain || isModified;
-                  return (
-                    <button
-                      key={`sec-lo-${idx}`}
-                      type="button"
-                      data-testid={`reality-secondary-lower-${idx}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setHasInteracted(true);
-                        if (equippedDock?.slotKind === 'lower' && equippedDock.lowerType && onSetBayType) {
-                          onSetBayType(secondarySide, idx, equippedDock.lowerType);
-                        } else {
-                          onClickBay(secondarySide, idx);
+                {/* Upper Clerestory Band */}
+                <div
+                  style={{
+                    height: `${projectedStage.upperSharePct}%`,
+                    gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
+                  }}
+                  className="grid w-full shrink-0 gap-0"
+                >
+                  {activeUpperBays.map((upperType, idx) => {
+                    const slotKey = `upper-${idx}`;
+                    const swap = activeSwaps[slotKey];
+                    const isLocked = Boolean(lockedSlots[slotKey]);
+                    const isModified = upperType !== 'UG' || !config.upperRow;
+                    const renderOpaque =
+                      isResizedFromPreset ||
+                      showAllCassettes ||
+                      compareCurtain ||
+                      isModified ||
+                      Boolean(swap) ||
+                      equippedDock?.slotKind === 'upper';
+                    const meta = UPPER_VARIANT_META[upperType];
+                    return (
+                      <button
+                        key={slotKey}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUpperBayClick(idx);
+                        }}
+                        onMouseEnter={() =>
+                          setHoveredSlot({
+                            kind: 'upper',
+                            index: idx,
+                            code: upperType,
+                            title: `Upper U${idx + 1} · ${meta.name}`,
+                            dims: `${upperDims.label} ${upperDims.orientationLabel}`,
+                          })
                         }
-                      }}
-                      onMouseEnter={() =>
-                        setHoveredSlot({
-                          kind: 'lower',
-                          index: idx,
-                          code: bayType,
-                          title: `${secondarySide.toUpperCase()} Wall Bay ${idx + 1} · ${BAY_LABELS[bayType]}`,
-                          dims: lowerDims.label,
-                        })
-                      }
-                      onMouseLeave={() => setHoveredSlot(null)}
-                      aria-label={`${secondarySide} wall bay ${idx + 1}: ${BAY_LABELS[bayType]}. Click to swap`}
-                      className="group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D9A77A]"
-                    >
-                      <div
-                        className={`w-full h-full ${
-                          renderOpaque
-                            ? 'opacity-95'
-                            : 'opacity-0 group-hover:opacity-95 transition-opacity duration-150'
+                        onMouseLeave={() => setHoveredSlot(null)}
+                        aria-label={`Upper bay ${idx + 1}: ${meta.name}. Click to swap`}
+                        className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer ${
+                          isLocked ? 'animate-cassette-lock' : ''
                         }`}
                       >
-                        <LowerCassetteFace
-                          type={bayType}
-                          isDusk={isDuskScene}
-                          isLiveSpec={isLiveSteelSpec}
-                          showCodeTag={showAllCassettes || isModified}
-                        />
-                      </div>
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 border border-transparent group-hover:border-[#D9A77A]"
-                      />
-                    </button>
-                  );
-                })}
+                        <div
+                          key={swap ? `in-${swap.id}` : `rest-${upperType}`}
+                          style={
+                            swap
+                              ? ({
+                                  '--genie-dx': `${swap.inDxPx}px`,
+                                  '--genie-dy': `${swap.inDyPx}px`,
+                                  '--genie-skew': `${swap.inSkewDeg}deg`,
+                                } as React.CSSProperties)
+                              : undefined
+                          }
+                          className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
+                            renderOpaque ? 'opacity-100' : 'opacity-0 group-hover:opacity-90'
+                          }`}
+                        >
+                          <UpperCassetteFace
+                            type={upperType}
+                            isDusk={isDuskScene}
+                            showCodeTag={showAllCassettes || isModified}
+                          />
+                        </div>
+                        {swap && (
+                          <div
+                            aria-hidden="true"
+                            style={
+                              {
+                                '--genie-dx': `${swap.outDxPx}px`,
+                                '--genie-dy': `${swap.outDyPx}px`,
+                                '--genie-skew': `${swap.outSkewDeg}deg`,
+                              } as React.CSSProperties
+                            }
+                            className="pointer-events-none absolute inset-0 z-30 animate-macos-genie-out"
+                          >
+                            {renderGhostFace('upper', swap.fromValue)}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Lower Wall Band */}
+                <div
+                  style={{
+                    height: `${projectedStage.lowerSharePct}%`,
+                    gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
+                  }}
+                  className="grid w-full shrink-0 gap-0"
+                >
+                  {activeLowerBays.map((bayType, idx) => {
+                    const slotKey = `lower-${idx}`;
+                    const swap = activeSwaps[slotKey];
+                    const isLocked = Boolean(lockedSlots[slotKey]);
+                    const isModified = bayType !== (defaultPresetSideBays[idx] ?? bayType);
+                    const renderOpaque =
+                      isResizedFromPreset ||
+                      showAllCassettes ||
+                      compareCurtain ||
+                      isModified ||
+                      Boolean(swap) ||
+                      equippedDock?.slotKind === 'lower';
+                    return (
+                      <button
+                        key={slotKey}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleLowerBayClick(idx);
+                        }}
+                        onMouseEnter={() =>
+                          setHoveredSlot({
+                            kind: 'lower',
+                            index: idx,
+                            code: bayType,
+                            title: `${activeSide.toUpperCase()} Bay ${idx + 1} · ${BAY_LABELS[bayType]}`,
+                            dims: `${lowerDims.label} ${lowerDims.orientationLabel}`,
+                          })
+                        }
+                        onMouseLeave={() => setHoveredSlot(null)}
+                        aria-label={`Lower wall bay ${idx + 1}: ${BAY_LABELS[bayType]}. Click to swap`}
+                        className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer ${
+                          isLocked ? 'animate-cassette-lock' : ''
+                        }`}
+                      >
+                        <div
+                          key={swap ? `in-${swap.id}` : `rest-${bayType}`}
+                          style={
+                            swap
+                              ? ({
+                                  '--genie-dx': `${swap.inDxPx}px`,
+                                  '--genie-dy': `${swap.inDyPx}px`,
+                                  '--genie-skew': `${swap.inSkewDeg}deg`,
+                                } as React.CSSProperties)
+                              : undefined
+                          }
+                          className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
+                            renderOpaque ? 'opacity-100' : 'opacity-0 group-hover:opacity-90'
+                          }`}
+                        >
+                          <LowerCassetteFace
+                            type={bayType}
+                            isDusk={isDuskScene}
+                            isLiveSpec={isLiveSteelSpec}
+                            showCodeTag={showAllCassettes || isModified}
+                          />
+                        </div>
+                        {swap && (
+                          <div
+                            aria-hidden="true"
+                            style={
+                              {
+                                '--genie-dx': `${swap.outDxPx}px`,
+                                '--genie-dy': `${swap.outDyPx}px`,
+                                '--genie-skew': `${swap.outSkewDeg}deg`,
+                              } as React.CSSProperties
+                            }
+                            className="pointer-events-none absolute inset-0 z-30 animate-macos-genie-out"
+                          >
+                            {renderGhostFace('lower', swap.fromValue)}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Floor Band */}
+                <div
+                  style={{
+                    height: `${projectedStage.floorSharePct}%`,
+                    gridTemplateColumns: `repeat(${bayCount}, minmax(0, 1fr))`,
+                  }}
+                  className="grid w-full shrink-0 gap-0"
+                >
+                  {activeFloorBays.map((floorType, idx) => {
+                    const slotKey = `floor-${idx}`;
+                    const swap = activeSwaps[slotKey];
+                    const isLocked = Boolean(lockedSlots[slotKey]);
+                    const isModified = floorType !== 'PL';
+                    const renderOpaque =
+                      isResizedFromPreset ||
+                      showAllCassettes ||
+                      compareCurtain ||
+                      isModified ||
+                      Boolean(swap) ||
+                      equippedDock?.slotKind === 'floor';
+                    const meta = FLOOR_VARIANT_META[floorType];
+                    return (
+                      <button
+                        key={slotKey}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFloorBayClick(idx);
+                        }}
+                        onMouseEnter={() =>
+                          setHoveredSlot({
+                            kind: 'floor',
+                            index: idx,
+                            code: floorType,
+                            title: `Floor FL${idx + 1} · ${meta.name}`,
+                            dims: `${floorDims.label} ${floorDims.orientationLabel}`,
+                          })
+                        }
+                        onMouseLeave={() => setHoveredSlot(null)}
+                        aria-label={`Floor bay ${idx + 1}: ${meta.name}. Click to swap`}
+                        className={`group relative w-full h-full p-0 border-0 bg-transparent cursor-pointer ${
+                          isLocked ? 'animate-cassette-lock' : ''
+                        }`}
+                      >
+                        <div
+                          key={swap ? `in-${swap.id}` : `rest-${floorType}`}
+                          className={`w-full h-full ${swap ? 'animate-macos-genie-in' : ''} ${
+                            renderOpaque ? 'opacity-100' : 'opacity-0 group-hover:opacity-90'
+                          }`}
+                        >
+                          <FloorCassetteFace
+                            type={floorType}
+                            foundation={config.floorType}
+                            isDusk={isDuskScene}
+                            showCodeTag={showAllCassettes || isModified}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
             </div>
           )}
-      </div>
-      )}
 
-      {/* Measured Edge Contrast Scrims (Feather-light so photograph stays indexical to Overview Hero) */}
+          {/* Street View Ground Navigation Arrows */}
+          {!hudHidden && !builderMode && showWalkArrows && !showAllCassettes && !compareCurtain && zoom <= 1.15 && (
+            <div className="pointer-events-none absolute inset-0 z-[9]">
+              {activeNode.links.map((link) => {
+                const projected = projectImageCoordToCoverViewport(
+                  link.xPct,
+                  link.yPct,
+                  containerSize.w,
+                  containerSize.h,
+                  16 / 9,
+                );
+                if (!projected.visible) return null;
+
+                return (
+                  <button
+                    key={`${activeNode.id}-${link.targetId}`}
+                    type="button"
+                    data-testid={`streetview-link-${link.targetId}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAutoTour(false);
+                      navigateToNode(link.targetId, getLinkTransitionDir(link));
+                    }}
+                    aria-label={link.label}
+                    style={{
+                      left: `${projected.xPct}%`,
+                      top: `${projected.yPct}%`,
+                    }}
+                    className="pointer-events-auto group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none"
+                  >
+                    <span className="mb-1.5 px-2.5 py-1 rounded-md bg-[#0B0C0D]/90 border border-white/16 text-[11px] font-medium text-white whitespace-nowrap shadow-xl opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-150 pointer-events-none">
+                      {link.label}
+                    </span>
+
+                    {link.kind === 'walk' ? (
+                      <span
+                        className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/86 hover:bg-white text-[#131314] border-2 border-[#131314]/20 shadow-[0_10px_24px_rgba(0,0,0,0.45)] flex items-center justify-center transition-transform duration-150 group-hover:scale-110"
+                        style={{
+                          transform: `perspective(240px) rotateX(48deg) rotateZ(${link.arrowDeg}deg)`,
+                        }}
+                      >
+                        <ChevronUp className="w-7 h-7 stroke-[2.6]" aria-hidden="true" />
+                      </span>
+                    ) : link.kind === 'door' ? (
+                      <span className="w-10 h-10 rounded-full bg-[#0B0C0D]/84 hover:bg-[#D9A77A] text-white hover:text-[#0B0C0D] border border-white/40 shadow-[0_8px_22px_rgba(0,0,0,0.5)] flex items-center justify-center transition-all duration-150 group-hover:scale-110">
+                        <DoorOpen className="w-4.5 h-4.5" aria-hidden="true" />
+                      </span>
+                    ) : link.kind === 'drone' ? (
+                      <span className="px-3 py-1.5 rounded-full bg-[#0B0C0D]/84 hover:bg-white text-white hover:text-[#0B0C0D] border border-white/30 shadow-[0_8px_22px_rgba(0,0,0,0.5)] inline-flex items-center gap-1.5 text-[11px] font-medium transition-all duration-150 group-hover:scale-105">
+                        <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Aerial</span>
+                      </span>
+                    ) : (
+                      <span className="px-3 py-1.5 rounded-full bg-[#0B0C0D]/84 hover:bg-[#D9A77A] text-white hover:text-[#0B0C0D] border border-white/30 shadow-[0_8px_22px_rgba(0,0,0,0.5)] inline-flex items-center gap-1.5 text-[11px] font-medium transition-all duration-150 group-hover:scale-105 whitespace-nowrap">
+                        <Sun className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{activeNode.isNativeDusk ? 'Daylight' : 'Blue Hour'}</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Subtle Top & Bottom Readability Scrims */}
       {!hudHidden && (
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-16 sm:h-18 z-10 bg-gradient-to-b from-black/26 to-transparent"
+            className="pointer-events-none absolute inset-x-0 top-0 h-16 z-[11] bg-gradient-to-b from-black/55 via-black/18 to-transparent"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 z-10 bg-gradient-to-t from-black/38 via-black/10 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 z-[11] bg-gradient-to-t from-black/62 via-black/18 to-transparent"
           />
         </>
       )}
 
-      {/* Clean Photo Mode Restore Pill (when HUD is hidden via Eye button or H key) */}
+      {/* Restore HUD button when Clean Feed is active */}
       {hudHidden && (
         <button
           type="button"
           onClick={() => setHudHidden(false)}
-          aria-label="Show Reality 360 controls"
-          className="absolute top-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full bg-[#0E0F10]/90 border border-white/18 px-3 py-1.5 font-mono text-[11px] font-medium text-[#F2F3F1] hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
+          aria-label="Show Street View controls"
+          className="absolute top-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-lg bg-[#0B0C0D]/90 border border-white/20 px-3 py-2 text-xs font-medium text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
         >
           <Eye className="w-3.5 h-3.5 text-[#D9A77A]" aria-hidden="true" />
-          Show HUD
+          Show Controls
         </button>
       )}
 
-      {/* Sleek Single-Row Tesla Top Bar: Minimal Identity Pill + Engine Switcher + Zoom + Clean Mode */}
+      {/* Top Bar: Viewpoint Title + Explore / Build Controls */}
       {!hudHidden && (
-      <div className="absolute top-2.5 inset-x-2.5 sm:top-3.5 sm:inset-x-4 z-20 flex flex-nowrap items-center justify-between gap-2 pointer-events-none overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="pointer-events-auto shrink-0 inline-flex items-center gap-x-2 text-[10px] sm:text-[11px] font-mono text-[#F2F3F1] bg-[#0E0F10]/88 border border-white/14 rounded-full px-3 sm:px-3.5 py-1.5 shadow-lg">
-          <span className="inline-flex items-center gap-1.5 shrink-0">
-            <Compass className="w-3.5 h-3.5 text-[#D9A77A] shrink-0" aria-hidden="true" />
-            <span className="font-semibold tracking-tight">Reality 360°</span>
-          </span>
-          <span aria-hidden="true" className="text-white/30">·</span>
-          <span className="tabular-nums font-medium shrink-0">
-            {activePreset.name} {config.walls.front.length}×{Math.max(1, config.walls.right.length)}
-          </span>
-          <span aria-hidden="true" className="hidden 2xl:inline text-white/30">·</span>
-          <span
-            data-testid="reality-engine-badge"
-            className={`hidden 2xl:inline font-mono text-[10px] font-medium shrink-0 ${
-              isLive3DMode ? 'text-[#5BB974]' : 'text-[#D9A77A]'
-            }`}
+        <div className="absolute top-3 inset-x-3 z-20 flex items-start justify-between gap-2 pointer-events-none">
+          {/* Top-Left: Clean Viewpoint Header */}
+          <div
+            data-testid="streetview-location-card"
+            className="pointer-events-auto max-w-[58%] sm:max-w-[48%] rounded-xl bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 px-3.5 py-2 text-white shadow-lg"
           >
-            {isLive3DMode
-              ? foundationOnly
-                ? 'Site & Foundation'
-                : explodedFactor > 0.005
-                  ? effectiveLayers.cutaway
-                    ? `Cutaway · ${Math.round(explodedFactor * 100)}%`
-                    : `${Math.round(explodedFactor * 100)}%`
-                  : effectiveLayers.cutaway
-                    ? 'Live 3D Cutaway'
-                    : isResizedBase
-                      ? 'Live 3D (Resized)'
-                      : 'Live 3D Reality'
-              : 'Photoreal Plate'}
-          </span>
-          {selectedBayLabel && (
-            <>
-              <span aria-hidden="true" className="hidden xl:inline text-white/30">·</span>
-              <span className="hidden xl:inline text-white/85 truncate max-w-[140px]">{selectedBayLabel}</span>
-            </>
-          )}
-        </div>
+            <div className="flex items-center gap-2 text-xs font-semibold leading-tight">
+              <span className="truncate">{activeNode.title}</span>
+            </div>
+            <div className="mt-0.5 flex items-center gap-x-2 text-[11px] font-mono text-white/75 tabular-nums whitespace-nowrap overflow-hidden">
+              <span className="shrink-0">{activeNode.compass}</span>
+              <span aria-hidden="true" className="shrink-0">·</span>
+              <span className="truncate">
+                {isOnePiece
+                  ? `Module 1×0 (${activeOnePieceCode})`
+                  : isResizedFromPreset
+                    ? `${activePreset.name} (${config.walls.front.length}×${config.walls.right.length})`
+                    : activePreset.name}
+              </span>
+              {selectedBayLabel && (
+                <>
+                  <span aria-hidden="true" className="hidden xl:inline shrink-0">·</span>
+                  <span className="hidden xl:inline text-[#D9A77A] truncate max-w-[160px]">
+                    {selectedBayLabel}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
 
-        {/* Top-Right Compact Obsidian Controls */}
-        <div className="pointer-events-auto shrink-0 flex items-center gap-1.5">
-          {viewMode !== 'inside' && (
+          {/* Top-Right: Explore / Build Mode Switcher & Camera Controls */}
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+            {/* Primary Explore / Build Switcher */}
             <div
-              className="flex items-center p-0.5 rounded-full bg-[#0E0F10]/88 border border-white/14 shadow-lg"
               role="group"
-              aria-label="Reality rendering mode"
+              aria-label="Viewer mode"
+              className="inline-flex items-center p-0.5 rounded-lg bg-[#0B0C0D]/86 backdrop-blur-md border border-white/18 shadow-lg"
             >
               <button
                 type="button"
-                data-testid="reality-mode-photo"
-                disabled={!facadePlane || isResizedBase}
-                onClick={() => {
-                  setHasInteracted(true);
-                  setViewEngineOverride('photo');
-                  onRequestPhotoMode?.();
-                }}
-                title={
-                  isResizedBase
-                    ? 'Resized footprint — Live 3D renders exact bay count'
-                    : !facadePlane
-                      ? 'Unphotographed elevation — Live 3D active'
-                      : 'Switch to photorealistic architectural plate'
-                }
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed ${
-                  !isLive3DMode
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                    : 'text-[#C4C7C5] hover:text-white'
+                data-testid="mode-explore"
+                aria-pressed={!builderMode}
+                onClick={() => handleToggleBuildMode(false)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  !builderMode
+                    ? 'bg-white text-[#0B0C0D] font-semibold'
+                    : 'text-white/80 hover:text-white'
                 }`}
               >
-                Plates
+                <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Explore</span>
               </button>
               <button
                 type="button"
-                data-testid="reality-mode-live3d"
-                onClick={() => {
-                  setHasInteracted(true);
-                  setAutoOrbit(false);
-                  setCompareCurtain(false);
-                  setViewEngineOverride('live3d');
-                }}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  isLive3DMode
-                    ? 'bg-[#5BB974] text-[#0E0F10] font-semibold'
-                    : 'text-[#C4C7C5] hover:text-white'
+                data-testid="mode-build"
+                aria-pressed={builderMode}
+                onClick={() => handleToggleBuildMode(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  builderMode
+                    ? 'bg-[#D9A77A] text-[#0B0C0D] font-semibold'
+                    : 'text-white/80 hover:text-white'
                 }`}
               >
-                Live 3D
+                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Build</span>
               </button>
             </div>
-          )}
 
-          {facadePlane && isPhotoLocked && (
-            <>
+            {!builderMode && (
               <button
                 type="button"
-                data-testid="toggle-all-cassettes"
-                onClick={() => {
-                  setHasInteracted(true);
-                  setCompareCurtain(false);
-                  setShowAllCassettes((v) => !v);
-                }}
-                aria-pressed={showAllCassettes}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border shadow-lg ${
-                  showAllCassettes
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] border-[#F2F3F1] font-semibold'
-                    : 'bg-[#0E0F10]/88 text-[#F2F3F1] border-white/14 hover:bg-[#1E2022]'
+                data-testid="toggle-walk-arrows"
+                onClick={() => setShowWalkArrows((v) => !v)}
+                aria-pressed={showWalkArrows}
+                title="Navigation arrows"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-lg backdrop-blur-md ${
+                  showWalkArrows
+                    ? 'bg-white text-[#0B0C0D] border-white'
+                    : 'bg-[#0B0C0D]/82 text-white/85 border-white/15 hover:bg-[#1E2022]'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Cassettes</span>
+                <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Arrows</span>
               </button>
+            )}
 
+            {builderMode && facadePlane && (
               <button
                 type="button"
                 data-testid="toggle-compare-curtain"
                 onClick={() => {
-                  setHasInteracted(true);
                   setCompareCurtain((v) => {
                     const next = !v;
                     if (next) {
                       setShowAllCassettes(false);
                       setComparePct(stageCenterPct);
+                    } else {
+                      setShowAllCassettes(true);
                     }
                     return next;
                   });
                 }}
                 aria-pressed={compareCurtain}
-                aria-label="Compare live cassettes against photograph"
-                title="Wipe divider between Live 50-inch Cassettes and Photograph"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border shadow-lg ${
+                title="Compare against hero photograph"
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-lg backdrop-blur-md ${
                   compareCurtain
-                    ? 'bg-[#D9A77A] text-[#0E0F10] border-[#D9A77A] font-semibold'
-                    : 'bg-[#0E0F10]/88 text-[#F2F3F1] border-white/14 hover:bg-[#1E2022]'
+                    ? 'bg-[#D9A77A] text-[#0B0C0D] border-[#D9A77A] font-semibold'
+                    : 'bg-[#0B0C0D]/82 text-white/85 border-white/15 hover:bg-[#1E2022]'
                 }`}
               >
                 <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Compare</span>
+                <span className="hidden lg:inline">Compare</span>
               </button>
-            </>
-          )}
+            )}
 
-          {viewMode === 'orbit' && !isLive3DMode && (isBaseFullOrbit || isMultiSidePreset) && (
-            <button
-              type="button"
-              onClick={() => {
-                setHasInteracted(true);
-                setAutoOrbit((v) => !v);
-              }}
-              aria-pressed={autoOrbit}
-              aria-label={autoOrbit ? 'Pause 360 degree orbit' : 'Auto-orbit 360 degrees'}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border shadow-lg ${
-                autoOrbit
-                  ? 'bg-[#F2F3F1] text-[#0E0F10] border-[#F2F3F1] font-semibold'
-                  : 'bg-[#0E0F10]/88 text-[#F2F3F1] border-white/14 hover:bg-[#1E2022]'
-              }`}
-            >
-              {autoOrbit ? (
-                <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <Play className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span className="hidden md:inline">{autoOrbit ? 'Orbiting' : '360°'}</span>
-            </button>
-          )}
-
-          <div className="hidden sm:flex items-center rounded-full bg-[#0E0F10]/88 border border-white/14 overflow-hidden px-0.5 shadow-lg">
-            <button
-              type="button"
-              onClick={() => applyZoom(zoom - 0.35)}
-              disabled={zoom <= 1}
-              aria-label="Zoom out"
-              className="p-1.5 rounded-full text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <span className="px-1 font-mono text-[10px] text-[#F2F3F1] tabular-nums">
-              {zoom.toFixed(1)}×
-            </span>
-            <button
-              type="button"
-              onClick={() => applyZoom(zoom + 0.35)}
-              disabled={zoom >= 2.4}
-              aria-label="Zoom in"
-              className="p-1.5 rounded-full text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyZoom(zoom > 1.1 ? 1 : 1.65)}
-              aria-label="Toggle close-up detail zoom"
-              className="p-1.5 rounded-full text-white/90 hover:bg-white/10 cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            {(zoom > 1.02 || viewMode !== 'orbit' || stationIndex !== 0 || presetSideIndex !== 0) && (
+            {/* 360° Tour Button (active across all models) */}
+            {!builderMode && rotationAllowed && (
               <button
                 type="button"
-                onClick={handleResetView}
-                aria-label="Reset camera view"
-                className="p-1.5 rounded-full text-white/90 hover:bg-white/10 cursor-pointer"
+                data-testid="toggle-auto-tour"
+                onClick={() => setAutoTour((v) => !v)}
+                aria-pressed={autoTour}
+                aria-label={autoTour ? 'Pause 360 degree tour' : 'Play 360 degree tour'}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-lg backdrop-blur-md ${
+                  autoTour
+                    ? 'bg-white text-[#0B0C0D] border-white font-semibold'
+                    : 'bg-[#0B0C0D]/82 text-white/85 border-white/15 hover:bg-[#1E2022]'
+                }`}
               >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                {autoTour ? (
+                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span className="hidden lg:inline">{autoTour ? 'Pause' : '360° Tour'}</span>
+              </button>
+            )}
+
+            {/* Zoom Controls (1.0x – 3.0x) */}
+            <div className="flex items-center rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 overflow-hidden shadow-lg">
+              <button
+                type="button"
+                onClick={() => applyZoom(zoom - 0.35)}
+                disabled={zoom <= 1}
+                aria-label="Zoom out"
+                className="p-2 text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+              >
+                <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span
+                data-testid="streetview-zoom-readout"
+                className="hidden sm:inline px-1.5 font-mono text-[11px] text-white tabular-nums"
+              >
+                {zoom.toFixed(1)}×
+              </span>
+              <button
+                type="button"
+                onClick={() => applyZoom(zoom + 0.35)}
+                disabled={zoom >= STREET_VIEW_MAX_ZOOM}
+                aria-label="Zoom in"
+                className="p-2 text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              {(zoom > 1.02 || activeNode.id !== tourNodes[0]?.id) && (
+                <button
+                  type="button"
+                  onClick={handleResetView}
+                  aria-label="Reset view"
+                  title="Reset view (R)"
+                  className="p-2 text-white/90 hover:bg-white/10 cursor-pointer border-l border-white/10"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {/* Download Full-Res Photo */}
+            <button
+              type="button"
+              data-testid="download-active-photo"
+              onClick={handleDownloadActivePhoto}
+              title="Download full-resolution photograph"
+              aria-label="Download full-resolution photograph"
+              className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 text-white/85 hover:text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+
+            {/* Fullscreen Lightbox Toggle */}
+            <button
+              type="button"
+              data-testid="toggle-fullscreen"
+              onClick={() => setIsFullscreen((v) => !v)}
+              title={isFullscreen ? 'Exit fullscreen (Esc)' : 'Inspect fullscreen (F)'}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Open fullscreen high-resolution view'}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 text-white/85 hover:text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+
+            {/* Clean Feed Toggle */}
+            <button
+              type="button"
+              onClick={() => setHudHidden(true)}
+              title="Hide controls for unobstructed photograph (H)"
+              aria-label="Hide controls"
+              className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 text-white/85 hover:text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
+            >
+              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+
+            {isFullscreen && (
+              <button
+                type="button"
+                onClick={() => setIsFullscreen(false)}
+                aria-label="Close fullscreen view"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#0B0C0D] hover:bg-white/90 transition-colors cursor-pointer shadow-lg"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => setHudHidden(true)}
-            title="Hide HUD for unobstructed view (H)"
-            aria-label="Hide Reality 360 controls"
-            className="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#0E0F10]/88 border border-white/14 text-[#C4C7C5] hover:text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
-          >
-            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
         </div>
-      </div>
       )}
 
-      {/* Unified Floating Bottom Camera Command Dock (Tesla Reality View Style) */}
-      {!hudHidden && viewMode !== 'inside' && isLive3DMode && (
-      <div className="pointer-events-auto absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex flex-nowrap items-center gap-1 rounded-full bg-[#0E0F10]/90 border border-white/14 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)] max-w-[95%] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {isBaseFullOrbit ? (
-          REALITY_ORBIT_FRAMES.map((station, idx) => {
-            const active = viewMode === 'orbit' && stationIndex === idx;
-            return (
-              <button
-                key={station.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setAutoOrbit(false);
-                  setHasInteracted(true);
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                  setHoveredSlot(null);
-                  setStationIndex(idx);
-                  onChangeViewMode('orbit');
-                  if (onChangeCameraView) {
-                    const stationCamMap: Record<string, CameraViewMode> = {
-                      'hero-0': 'hero',
-                      'front-90': 'front-elev',
-                      'rear-180': 'rear-elev',
-                      'aerial-270': 'aerial-nw',
-                    };
-                    onChangeCameraView(stationCamMap[station.id] ?? 'hero');
-                  }
-                }}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                    : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
-                }`}
-              >
-                {station.shortLabel}
-              </button>
-            );
-          })
-        ) : isMultiSidePreset ? (
-          MULTI_SIDE_ORBIT.map((sideItem, idx) => {
-            const active = viewMode === 'orbit' && presetSideIndex === idx;
-            return (
-              <button
-                key={sideItem.side}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setAutoOrbit(false);
-                  setHasInteracted(true);
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                  setHoveredSlot(null);
-                  setPresetSideIndex(idx);
-                  onChangeViewMode('orbit');
-                  if (onChangeCameraView) {
-                    const map: Record<WallSide, CameraViewMode> = {
-                      front: 'front-elev',
-                      right: 'right-elev',
-                      rear: 'rear-elev',
-                      left: 'left-elev',
-                    };
-                    onChangeCameraView(map[sideItem.side]);
-                  }
-                }}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                    : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
-                }`}
-              >
-                {sideItem.label}
-              </button>
-            );
-          })
-        ) : (
-          <button
-            type="button"
-            onClick={() => onChangeCameraView?.('hero')}
-            className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[#F2F3F1] text-[#0E0F10] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {activePreset.name} Front
-          </button>
-        )}
-
-        <span aria-hidden="true" className="h-4 w-px bg-white/18 mx-0.5 shrink-0" />
-
-        <button
-          type="button"
-          onClick={() => {
-            setAutoOrbit(false);
-            setHasInteracted(true);
-            setZoom(1);
-            setPan({ x: 0, y: 0 });
-            onChangeViewMode('orbit');
-            onChangeCameraView?.('inside');
-          }}
-          className="px-3 py-1.5 rounded-full text-[11px] font-medium text-[#C4C7C5] hover:text-white hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          Inside
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setAutoOrbit(false);
-            setHasInteracted(true);
-            onSyncSunPreset?.(sunPreset === 'dusk' ? 'golden' : 'dusk');
-          }}
-          className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            sunPreset === 'dusk'
-              ? 'bg-[#D9A77A] text-[#0E0F10] font-semibold'
-              : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
-          }`}
-        >
-          Blue Hour
-        </button>
-      </div>
-      )}
-
-      {/* Compact Plates Mode Orbit Switcher (positioned cleanly above Genie dock on left) */}
-      {!hudHidden && viewMode !== 'inside' && !isLive3DMode && (
-      <div className="pointer-events-auto absolute bottom-[76px] left-4 z-20 hidden sm:flex items-center gap-1 rounded-full bg-[#0E0F10]/90 border border-white/14 p-0.5 shadow-lg">
-        {(isBaseFullOrbit ? REALITY_ORBIT_FRAMES : []).map((station, idx) => {
-          const active = viewMode === 'orbit' && stationIndex === idx;
-          return (
-            <button
-              key={station.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => {
-                setAutoOrbit(false);
-                setHasInteracted(true);
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-                setHoveredSlot(null);
-                setViewEngineOverride('auto');
-                setStationIndex(idx);
-                onChangeViewMode('orbit');
-                if (onChangeCameraView) {
-                  const stationCamMap: Record<string, CameraViewMode> = {
-                    'hero-0': 'hero',
-                    'front-90': 'front-elev',
-                    'rear-180': 'rear-elev',
-                    'aerial-270': 'aerial-nw',
-                  };
-                  onChangeCameraView(stationCamMap[station.id] ?? 'hero');
-                }
-              }}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                  : 'text-[#C4C7C5] hover:text-white'
-              }`}
-            >
-              {station.shortLabel}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => {
-            setAutoOrbit(false);
-            setHasInteracted(true);
-            setZoom(1);
-            setPan({ x: 0, y: 0 });
-            onChangeViewMode(viewMode === 'dusk' ? 'orbit' : 'dusk');
-            onSyncSunPreset?.(viewMode === 'dusk' ? 'golden' : 'dusk');
-          }}
-          className={`px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-            viewMode === 'dusk'
-              ? 'bg-[#D9A77A] text-[#0E0F10] font-semibold'
-              : 'text-[#C4C7C5] hover:text-white'
-          }`}
-        >
-          Blue Hour
-        </button>
-      </div>
-      )}
-
-      {/* Left & Right Quick Orbit Arrows — Only in Plates mode */}
-      {!hudHidden && viewMode === 'orbit' && !isLive3DMode && (isBaseFullOrbit || isMultiSidePreset) && (
+      {/* Left & Right Smooth Compass Orbit Buttons (hidden when preset rotation is locked, e.g. Mini) */}
+      {!hudHidden && rotationAllowed && tourNodes.length > 1 && (
         <>
           <button
             type="button"
-            onClick={() => stepStation(-1)}
-            aria-label="Orbit counterclockwise to previous angle"
-            className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-[#0E0F10]/85 hover:bg-[#F2F3F1] text-[#F2F3F1] hover:text-[#0E0F10] border border-white/14 flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            data-testid="streetview-prev-angle"
+            onClick={() => stepOrbit(-1)}
+            aria-label="Previous viewing angle"
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#0B0C0D]/78 hover:bg-white text-white hover:text-[#0B0C0D] border border-white/20 backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronLeft className="w-5 h-5" aria-hidden="true" />
           </button>
           <button
             type="button"
-            onClick={() => stepStation(1)}
-            aria-label="Orbit clockwise to next angle"
-            className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-[#0E0F10]/85 hover:bg-[#F2F3F1] text-[#F2F3F1] hover:text-[#0E0F10] border border-white/14 flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            data-testid="streetview-next-angle"
+            onClick={() => stepOrbit(1)}
+            aria-label="Next viewing angle"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#0B0C0D]/78 hover:bg-white text-white hover:text-[#0B0C0D] border border-white/20 backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronRight className="w-5 h-5" aria-hidden="true" />
           </button>
         </>
       )}
 
-      {/* Interactive Photo <-> Live Cassettes Split-Curtain Compare Divider */}
-      {compareCurtain && facadePlane && isPhotoLocked && !autoOrbit && (
+      {/* Google Street View-Style Architectural Site Mini-Map & Live Compass Cone (Bottom-Left) */}
+      {!hudHidden && isBaseCompound && !showCassetteDock && (
+        <div className="absolute bottom-3 left-3 z-20 flex flex-col items-start gap-1.5">
+          {showMiniMap ? (
+            <div
+              data-testid="streetview-minimap"
+              className="w-[168px] sm:w-[196px] rounded-xl bg-[#0B0C0D]/86 backdrop-blur-md border border-white/18 p-2 shadow-2xl"
+            >
+              <div className="flex items-center justify-between mb-1.5 px-0.5">
+                <span className="font-mono text-[10px] font-semibold text-white/90">
+                  Site Map · Jack&apos;s Hill
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowMiniMap(false)}
+                  aria-label="Collapse site mini-map"
+                  className="text-white/60 hover:text-white cursor-pointer p-0.5"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="relative w-full aspect-[16/11] rounded-lg bg-[#1A2418] border border-white/10 overflow-hidden">
+                <svg
+                  viewBox="0 0 100 100"
+                  className="w-full h-full"
+                  role="img"
+                  aria-label="Interactive site mini-map showing house, carport, and camera viewpoints"
+                >
+                  {/* Kingston Harbour water edge at top (North/Vista reference) */}
+                  <rect x="0" y="0" width="100" height="10" fill="#23425E" opacity="0.55" />
+                  <text x="5" y="7.5" fill="#9BC2E0" fontSize="5" fontFamily="monospace">
+                    HARBOUR VISTA
+                  </text>
+                  <text x="89" y="8" fill="#D9A77A" fontSize="5.5" fontFamily="monospace" fontWeight="bold">
+                    N↑
+                  </text>
+
+                  {/* Gravel Driveway + Detached 2-Car Carport */}
+                  <rect x="11" y="42" width="24" height="52" rx="1.5" fill="#9B968B" opacity="0.45" />
+                  <rect x="12" y="42" width="22" height="18" rx="1" fill="#5A4532" stroke="#D9A77A" strokeWidth="1" />
+                  <text x="23" y="53" textAnchor="middle" fill="#F2F3F1" fontSize="4.6" fontFamily="monospace">
+                    CARPORT
+                  </text>
+
+                  {/* 9x6 Modular Timber House Footprint */}
+                  <rect x="44" y="34" width="42" height="28" rx="1" fill="#8F5B30" stroke="#F2D4B2" strokeWidth="1.2" />
+                  <text x="65" y="50" textAnchor="middle" fill="#FFFFFF" fontSize="5" fontFamily="monospace" fontWeight="bold">
+                    BASE 9×6
+                  </text>
+
+                  {/* Active Camera Live Field-of-View Radar Cone */}
+                  <g
+                    transform={`translate(${activeNode.mapX}, ${activeNode.mapY}) rotate(${activeNode.headingDeg})`}
+                  >
+                    <path
+                      d="M 0 0 L -13 -24 A 27 27 0 0 1 13 -24 Z"
+                      fill="#D9A77A"
+                      opacity="0.34"
+                    />
+                  </g>
+                </svg>
+
+                {/* Clickable Street View Camera Nodes */}
+                {tourNodes.map((node) => {
+                  const isCurrent = node.id === activeNode.id;
+                  return (
+                    <button
+                      key={`pin-${node.id}`}
+                      type="button"
+                      data-testid={`minimap-pin-${node.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAutoTour(false);
+                        navigateToNode(node.id, 'in');
+                      }}
+                      title={`${node.shortLabel} — ${node.title}`}
+                      aria-label={`Jump to ${node.title}`}
+                      style={{
+                        left: `${node.mapX}%`,
+                        top: `${node.mapY}%`,
+                      }}
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform cursor-pointer ${
+                        isCurrent
+                          ? 'w-3.5 h-3.5 bg-[#D9A77A] ring-2 ring-white scale-110 z-10'
+                          : 'w-2.5 h-2.5 bg-white/85 hover:bg-[#D9A77A] hover:scale-125 ring-1 ring-[#0B0C0D]'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowMiniMap(true)}
+              aria-label="Open interactive site mini-map"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B0C0D]/84 backdrop-blur-md border border-white/18 text-xs font-medium text-white hover:bg-[#1E2022] cursor-pointer shadow-lg"
+            >
+              <MapIcon className="w-3.5 h-3.5 text-[#D9A77A]" aria-hidden="true" />
+              Site Map
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Split-Curtain Compare Slider (when Compare Wipe is active) */}
+      {compareCurtain && facadePlane && !autoTour && (
         <div
           data-testid="reality-compare-divider"
           style={{ left: `${comparePct}%` }}
@@ -2257,7 +1899,7 @@ export function RealityViewport360({
           }}
           className="absolute inset-y-0 z-20 w-8 -ml-4 flex items-center justify-center cursor-ew-resize group"
           role="slider"
-          aria-label="Compare live cassettes against real photograph"
+          aria-label="Compare cassette layout against photograph"
           aria-valuemin={8}
           aria-valuemax={92}
           aria-valuenow={Math.round(comparePct)}
@@ -2268,174 +1910,213 @@ export function RealityViewport360({
           }}
         >
           <div className="w-[2px] h-full bg-[#D9A77A] shadow-[0_0_12px_rgba(217,167,122,0.65)]" />
-          <div className="absolute top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-            <span className="pointer-events-none px-2.5 py-0.5 rounded-full bg-[#0E0F10]/92 border border-white/14 font-mono text-[9px] text-[#D9A77A] tracking-wider uppercase -translate-x-2">
-              Cassettes
-            </span>
-            <div className="w-9 h-9 rounded-full bg-[#0E0F10] text-[#F2F3F1] border-2 border-[#D9A77A] flex items-center justify-center font-mono text-[11px] font-bold group-hover:scale-110 transition-transform shadow-lg">
-              ⇄
-            </div>
-            <span className="pointer-events-none px-2.5 py-0.5 rounded-full bg-[#0E0F10]/92 border border-white/14 font-mono text-[9px] text-[#F2F3F1] tracking-wider uppercase translate-x-2">
-              Photo
-            </span>
+          <div className="absolute top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0E0F10] text-white border-2 border-[#D9A77A] flex items-center justify-center font-mono text-xs font-bold group-hover:scale-110 transition-transform shadow-lg">
+            ⇄
           </div>
         </div>
       )}
 
-      {/* Inside View Interactive Action Bar OR Dock Sub-Variant Picker OR Hover Readout */}
-      {!hudHidden && viewMode === 'inside' ? (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 rounded-full bg-[#0E0F10]/90 border border-white/14 px-4 py-2 shadow-xl">
-          <span className="font-mono text-[11px] text-[#F2F3F1] whitespace-nowrap">
-            Interior Panorama · Exposed 2×6 Rafters &amp; Level 50×26&quot; Clerestories
-          </span>
-          {onSwitchToCadInside && (
-            <button
-              type="button"
-              onClick={onSwitchToCadInside}
-              className="px-3 py-1 rounded-full bg-[#D9A77A] hover:bg-[#E4BA94] text-[#0E0F10] font-mono text-[10px] font-semibold cursor-pointer whitespace-nowrap"
-            >
-              Walk Inside 3D →
-            </button>
+      {/* Interactive Photorealistic House Builder & Configurator Dock (Build Mode — All Models) */}
+      {!hudHidden && showCassetteDock && (
+        <div
+          data-testid="reality-builder-bar"
+          className="absolute bottom-3 inset-x-3 z-20 flex flex-col items-center gap-2 pointer-events-none"
+        >
+          {(hoveredSlot || equippedDock) && (
+            <div className="hidden sm:block pointer-events-none max-w-[92%]">
+              <p className="font-mono text-[11px] text-white bg-[#0B0C0D]/90 border border-white/15 rounded-lg px-3.5 py-1 text-center whitespace-nowrap shadow-lg">
+                {hoveredSlot
+                  ? `${hoveredSlot.title} · ${hoveredSlot.dims}`
+                  : `${equippedDock!.code} · ${equippedDock!.shortName}`}
+              </p>
+            </div>
           )}
-        </div>
-      ) : !hudHidden && equippedDock && !isLive3DMode && (equippedDock.slotKind === 'upper' || equippedDock.slotKind === 'roof' || equippedDock.slotKind === 'floor') ? (
-        <div className="absolute bottom-[82px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-full bg-[#0E0F10]/92 border border-white/14 px-3 py-1 shadow-lg">
-          <span className="font-mono text-[10px] text-[#C4C7C5] pr-1.5 whitespace-nowrap">
-            {equippedDock.slotKind === 'upper'
-              ? 'Upper Infill:'
-              : equippedDock.slotKind === 'roof'
-                ? 'Roof Infill:'
-                : 'Floor Infill:'}
-          </span>
-          {equippedDock.slotKind === 'upper' &&
-            (['UG', 'UL', 'US'] as UpperBayType[]).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setDockUpperVariant(v)}
-                className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
-                  dockUpperVariant === v
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                    : 'text-[#C4C7C5] hover:bg-white/10'
-                }`}
-              >
-                {UPPER_VARIANT_META[v].shortLabel} ({v})
-              </button>
-            ))}
-          {equippedDock.slotKind === 'roof' &&
-            (['ZN', 'SK', 'IN'] as RoofBayType[]).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setDockRoofVariant(v)}
-                className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
-                  dockRoofVariant === v
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                    : 'text-[#C4C7C5] hover:bg-white/10'
-                }`}
-              >
-                {ROOF_VARIANT_META[v].shortLabel} ({v})
-              </button>
-            ))}
-          {equippedDock.slotKind === 'floor' &&
-            (['PL', 'CD', 'CN'] as FloorBayType[]).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setDockFloorVariant(v)}
-                className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
-                  dockFloorVariant === v
-                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
-                    : 'text-[#C4C7C5] hover:bg-white/10'
-                }`}
-              >
-                {FLOOR_VARIANT_META[v].shortLabel} ({v})
-              </button>
-            ))}
-        </div>
-      ) : (!hudHidden && !isLive3DMode && (hoveredSlot || equippedDock)) ? (
-        <div className="hidden sm:block pointer-events-none absolute bottom-[74px] left-1/2 -translate-x-1/2 z-20 max-w-[92%]">
-          <p className="font-mono text-[10px] sm:text-[11px] text-[#F2F3F1] bg-[#0E0F10]/88 border border-white/14 rounded-full px-3.5 py-1 text-center whitespace-nowrap shadow-md">
-            {hoveredSlot
-              ? `${hoveredSlot.title} · Locked ${hoveredSlot.dims} · 0.502" dado · M12 edge-bolt · Click to Genie-swap`
-              : `Equipped ${equippedDock!.code} (${equippedDock!.shortName}) · Click any ${equippedDock!.targetVariantLabel} slot to Genie-swap`}
-          </p>
-        </div>
-      ) : null}
 
-      {/* Sculptural macOS OS X Genie Cassette Dock — Shown in Plates Mode */}
-      {!hudHidden && viewMode !== 'inside' && !isLive3DMode && (
-      <div
-        data-testid="reality-macos-dock"
-        className="hidden sm:block absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[66%] xl:max-w-[72%]"
-      >
-        <div className="flex items-end gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-[18px] sm:rounded-[22px] bg-[#0E0F10]/90 border border-white/14 shadow-[0_14px_34px_rgba(0,0,0,0.55)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {REALITY_DOCK_CASSETTES.map((item) => {
-            const isEquipped = equippedDock?.code === item.code;
-            const isBouncing = bouncingDockIdxs.includes(item.dockIndex);
-            const isHovered = hoveredDockIdx === item.dockIndex;
-            const isNeighbor =
-              hoveredDockIdx !== null && Math.abs(hoveredDockIdx - item.dockIndex) === 1;
-            const studioPhoto = CASSETTE_STUDIO_PHOTOS[item.code];
-            const itemDims = getInvariantCassetteDims(item.slotKind, config.specSystem);
-
-            return (
-              <div key={item.code} className="relative flex flex-col items-center shrink-0">
-                {/* Divider between Lower Wall cassettes (0..4) and Upper/Roof/Floor cassettes (5..7) */}
-                {item.dockIndex === 5 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -left-1 top-1.5 bottom-2.5 w-px bg-white/20"
-                  />
-                )}
-                <button
-                  type="button"
-                  data-testid={`dock-cassette-${item.code}`}
-                  data-dock-bouncing={isBouncing ? 'true' : 'false'}
-                  aria-pressed={isEquipped}
-                  title={`${item.code} · ${item.shortName} (${itemDims.label}) — Click to equip as Genie swap brush`}
-                  onClick={() => {
-                    setHasInteracted(true);
-                    setEquippedDock((curr) => (curr?.code === item.code ? null : item));
-                  }}
-                  onMouseEnter={() => setHoveredDockIdx(item.dockIndex)}
-                  onMouseLeave={() => setHoveredDockIdx(null)}
-                  style={{
-                    transform: isHovered
-                      ? 'translateY(-7px) scale(1.22)'
-                      : isNeighbor
-                        ? 'translateY(-3px) scale(1.08)'
-                        : 'translateY(0) scale(1)',
-                  }}
-                  className={`relative w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl overflow-hidden border transition-transform duration-150 ease-out cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A77A] ${
-                    isEquipped
-                      ? 'border-[#D9A77A] ring-2 ring-[#D9A77A] shadow-lg'
-                      : 'border-white/20 hover:border-white'
-                  } ${isBouncing ? 'animate-macos-dock-bounce' : ''}`}
-                >
-                  <img
-                    src={studioPhoto.src}
-                    alt={`${item.shortName} ${itemDims.label} modular cassette`}
-                    loading="eager"
-                    draggable={false}
-                    className="w-full h-full object-cover pointer-events-none"
-                  />
-                  <span className="absolute inset-x-0 bottom-0 bg-[#131314]/88 px-0.5 py-0.5 font-mono text-[8px] font-bold tracking-tight text-[#F2F3F1] text-center leading-none">
-                    {item.code}
-                  </span>
-                </button>
-                {/* Warm cedar active dot beneath equipped cassette */}
-                <span
-                  aria-hidden="true"
-                  className={`mt-1.5 h-1.5 w-1.5 rounded-full transition-opacity ${
-                    isEquipped ? 'bg-[#D9A77A] opacity-100' : 'bg-white/35 opacity-45'
-                  }`}
-                />
+          {equippedDock &&
+            (equippedDock.slotKind === 'upper' ||
+              equippedDock.slotKind === 'roof' ||
+              equippedDock.slotKind === 'floor') && (
+              <div className="pointer-events-auto flex items-center gap-1 rounded-lg bg-[#0B0C0D]/92 border border-white/15 px-3 py-1.5 shadow-lg">
+                {equippedDock.slotKind === 'upper' &&
+                  (['UG', 'UL', 'US'] as UpperBayType[]).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setDockUpperVariant(v)}
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] cursor-pointer ${
+                        dockUpperVariant === v
+                          ? 'bg-white text-[#0B0C0D] font-semibold'
+                          : 'text-white/75 hover:bg-white/10'
+                      }`}
+                    >
+                      {UPPER_VARIANT_META[v].shortLabel}
+                    </button>
+                  ))}
+                {equippedDock.slotKind === 'roof' &&
+                  (['ZN', 'SK', 'IN'] as RoofBayType[]).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setDockRoofVariant(v)}
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] cursor-pointer ${
+                        dockRoofVariant === v
+                          ? 'bg-white text-[#0B0C0D] font-semibold'
+                          : 'text-white/75 hover:bg-white/10'
+                      }`}
+                    >
+                      {ROOF_VARIANT_META[v].shortLabel}
+                    </button>
+                  ))}
+                {equippedDock.slotKind === 'floor' &&
+                  (['PL', 'CD', 'CN'] as FloorBayType[]).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setDockFloorVariant(v)}
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] cursor-pointer ${
+                        dockFloorVariant === v
+                          ? 'bg-white text-[#0B0C0D] font-semibold'
+                          : 'text-white/75 hover:bg-white/10'
+                      }`}
+                    >
+                      {FLOOR_VARIANT_META[v].shortLabel}
+                    </button>
+                  ))}
               </div>
-            );
-          })}
+            )}
+
+          <div
+            data-testid="reality-macos-dock"
+            className="pointer-events-auto w-full max-w-[920px] rounded-2xl bg-[#0B0C0D]/90 backdrop-blur-md border border-white/16 px-3 py-2.5 shadow-2xl space-y-2"
+          >
+            {/* Row 1: Wall Selector + Structure Toggles + Live Total */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+              <div className="flex items-center gap-1">
+                {availableBuilderWalls.map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    data-testid={`builder-wall-${side}`}
+                    onClick={() => setBuilderWall(side)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium capitalize transition-colors cursor-pointer ${
+                      effectiveBuilderWall === side
+                        ? 'bg-white text-[#0B0C0D] font-semibold'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {side} ({config.walls[side].length})
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!isOnePiece && onToggleUpper && (
+                  <button
+                    type="button"
+                    data-testid="builder-toggle-upper"
+                    onClick={onToggleUpper}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
+                      config.upperRow
+                        ? 'bg-[#D9A77A] text-[#0B0C0D] border-[#D9A77A] font-semibold'
+                        : 'text-white/80 border-white/18 hover:bg-white/10'
+                    }`}
+                  >
+                    Clerestory
+                  </button>
+                )}
+                {!isOnePiece && onToggleRoof && (
+                  <button
+                    type="button"
+                    data-testid="builder-toggle-roof"
+                    onClick={onToggleRoof}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
+                      config.roofOn
+                        ? 'bg-[#D9A77A] text-[#0B0C0D] border-[#D9A77A] font-semibold'
+                        : 'text-white/80 border-white/18 hover:bg-white/10'
+                    }`}
+                  >
+                    Zinc Roof
+                  </button>
+                )}
+                {summaryLabel && (
+                  <span className="hidden md:inline font-mono text-[11px] text-white/90 tabular-nums pl-1">
+                    {summaryLabel}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Row 2: Live Interactive Elevation Bay Strip (click any bay to swap) */}
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {builderWallBays.map((code, idx) => {
+                const photo = CASSETTE_STUDIO_PHOTOS[code];
+                return (
+                  <button
+                    key={`${effectiveBuilderWall}-${idx}`}
+                    type="button"
+                    data-testid={`builder-bay-${effectiveBuilderWall}-${idx}`}
+                    onClick={() => handleBuilderStripBayClick(idx)}
+                    title={`Bay ${idx + 1} · ${BAY_LABELS[code]}`}
+                    className="group flex-1 min-w-[46px] flex flex-col items-center gap-0.5 p-1 rounded-lg bg-white/8 hover:bg-white/18 border border-white/14 hover:border-[#D9A77A] transition-colors cursor-pointer"
+                  >
+                    <img
+                      src={photo.src}
+                      alt={BAY_LABELS[code]}
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 rounded object-cover"
+                    />
+                    <span className="font-mono text-[9.5px] font-semibold text-white">
+                      {idx + 1}·{code}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Row 3: Cassette Brush Picker */}
+            <div className="flex items-center justify-between gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-0.5">
+              <div className="flex items-center gap-1">
+                {REALITY_DOCK_CASSETTES.filter((item) =>
+                  facadePlane ? true : item.slotKind === 'lower',
+                ).map((item) => {
+                  const isEquipped = equippedDock?.code === item.code;
+                  const isBouncing = bouncingDockIdxs.includes(item.dockIndex);
+                  const photo = CASSETTE_STUDIO_PHOTOS[item.code];
+                  return (
+                    <button
+                      key={item.code}
+                      type="button"
+                      data-testid={`builder-brush-${item.code}`}
+                      onClick={() => setEquippedDock((curr) => (curr?.code === item.code ? null : item))}
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                        isEquipped
+                          ? 'bg-[#D9A77A] text-[#0B0C0D] font-semibold'
+                          : 'bg-white/6 text-white/85 hover:bg-white/14'
+                      } ${isBouncing ? 'animate-bounce' : ''}`}
+                    >
+                      <img
+                        src={photo.src}
+                        alt={item.shortName}
+                        referrerPolicy="no-referrer"
+                        className="w-5 h-5 rounded object-cover"
+                      />
+                      <span className="font-mono text-[10px] font-semibold">
+                        {item.code}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleBuildMode(false)}
+                className="shrink-0 px-2.5 py-1 rounded-md text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
       )}
     </div>
   );

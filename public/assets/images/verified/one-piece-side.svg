@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520">
+  <rect width="960" height="520" fill="#F6F7F5"/>
+  
+  <rect x="0" y="0" width="960" height="64" fill="#131314"/>
+  <text x="28" y="29" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#F2F3F1">Module 1×0 — SIDE ELEVATION (RIGHT)</text>
+  <text x="28" y="49" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#C4C7C5">1 standalone cassette · 50 × 90 × 3.5 in · 0 sq ft building footprint</text>
+  <text x="932" y="29" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600" fill="#D9A77A">DIMENSIONED TECHNICAL SCHEMATIC</text>
+  <text x="932" y="47" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#9AA0A6">NOT A PHOTOGRAPH · DERIVED FROM cassetteMath.ts</text>
+  <line x1="60" y1="412" x2="900" y2="412" stroke="#131314" stroke-width="2"/><rect x="475.45" y="178" width="9.1" height="234" fill="#C8A57E" stroke="#131314" stroke-width="2"/><text x="480" y="160" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#131314">3.5 in nominal thickness (zero building depth)</text><line x1="437.45" y1="178.0" x2="437.45" y2="412" stroke="#131314" stroke-width="1.2"/><text x="429.45" y="295.0" text-anchor="end" font-family="ui-monospace, monospace" font-size="10" fill="#131314">90"</text>
+  <text x="28" y="502" font-family="ui-monospace, monospace" font-size="9.5" fill="#5F6368">Legend: SO Solid · GL Glass · LV Louvers · DR Door · SV Service · UP Clerestory (50×26 in)</text>
+</svg>

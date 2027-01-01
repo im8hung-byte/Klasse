@@ -102,17 +102,18 @@ test('all 6 architectural configurations and both specs initialize synchronized 
       assert.equal(plane.photoLocked, true, `Expected ${presetId} front elevation to be photo-locked`);
 
       if (presetId === 'square-40') {
-        assert.ok(plane.secondaryPlane, `Expected dual-wall secondary left flank plane on ${presetId}`);
-        assert.ok(plane.secondaryPlane.quad, `Expected 4-corner quad on ${presetId} secondaryPlane`);
-        assert.equal(plane.secondaryPlane.wallSide, 'left');
         assert.equal(
-          Number((plane.secondaryPlane.leftPct + plane.secondaryPlane.widthPct).toFixed(1)),
-          Number(plane.leftPct.toFixed(1)),
-          `Secondary left flank right edge must meet primary front plane left corner cleanly on ${presetId}`,
+          plane.secondaryPlane,
+          undefined,
+          'Estate 8×9 straight-on 8-bay front elevation should map directly onto primary front plane without slanted secondary plane',
         );
       }
 
       if (presetId === 'base') {
+        const eastPlane = getRealityFacadePlane(presetId, 'east-90', 'orbit', 'right');
+        assert.ok(eastPlane, 'Expected calibrated 6-bay East 90° facade plane on Residence 9×6');
+        assert.equal(eastPlane.wallSide, 'right');
+
         const aerialPlane = getRealityFacadePlane(presetId, 'aerial-270', 'orbit', 'rear');
         assert.ok(aerialPlane?.secondaryPlane, 'Expected dual-wall secondary left flank plane on base aerial-270');
         assert.ok(aerialPlane.secondaryPlane.quad, 'Expected 4-corner quad on base aerial-270 secondaryPlane');

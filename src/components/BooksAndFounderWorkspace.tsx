@@ -2,21 +2,17 @@ import { useEffect, useState } from 'react';
 import {
   BookMarked,
   BookOpen,
-  Check,
-  Copy,
   Download,
   FileText,
   Palette,
   Printer,
   User,
 } from 'lucide-react';
-import { buildMasterPrompt, SpecSystemId } from '../lib/cassetteMath';
 import { HOUSE_MEDIA } from '../lib/mediaAssets';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 import { TwinStileJoineryDiagram } from './TwinStileJoineryDiagram';
 
 interface BooksAndFounderWorkspaceProps {
-  activeSpecSystem: SpecSystemId;
   siteSettings: SiteSettings;
 }
 
@@ -65,7 +61,7 @@ const MONOGRAPH_CHAPTERS: BookChapter[] = [
       'Because every vertical stile aligns across bays and storeys, gravity loads travel straight down timber grain without eccentric transfer beams. If a solid wall bay is later swapped for a door or louver bay, the structural rhythm never breaks.',
     ],
     marginNote:
-      'Bay math verification: 9 × 50" = 450" (37.5 ft). 4 × 50" = 200" (16.67 ft) for the Mini studio line.',
+      'Bay math verification: 9 × 50" = 450" (37.5 ft) for Residence 9×6; 4 × 50" = 200" (16.7 ft) for Studio 4×3.',
     figureCaption: 'Plate 02 · Uniform 50-inch stile alignment across 9-bay elevation.',
     pullQuote:
       '“Discipline in the 50-inch grid turns custom carpentry into repeatable, zero-waste architecture.”',
@@ -110,12 +106,12 @@ const MONOGRAPH_CHAPTERS: BookChapter[] = [
     id: 'ch-05',
     number: 'Chapter 05',
     title: 'Residual Equity: Unbolting & Relocating',
-    subtitle: 'Starter fence → Mini room → Base family home → Relocated pavilion.',
+    subtitle: '6-Bay Fence Kit → Studio 4×3 → Residence 9×6 → Relocated pavilion.',
     readTime: '4 min read',
     openingDropCap:
-      'A young builder on a leased or phased hillside lot can begin with a single 50-inch starter run serving as a studio boundary fence. Twelve months later, those exact cassettes unbolt to enclose the rear wall of a 20×20 Mini pavilion—zero demolition, zero landfill.',
+      'A young builder on a leased or phased hillside lot can begin with a 6-Bay Privacy Fence Kit (6 × SO). Twelve months later, those exact cassettes unbolt to enclose the rear wall of a Studio 4×3 (16.7 × 12.5 ft, 36 pcs)—zero demolition, zero landfill.',
     paragraphs: [
-      'As family needs grow to a 9×7 Base or 40×40 Square residence, solid bays migrate outward into garden privacy fences while glazed bays slot into the new primary veranda view. Every Jamaican dollar spent on a modular timber cassette remains liquid architectural hardware.',
+      'As family needs grow to Residence 9×6 (37.5 × 25.0 ft, 96 pcs) or Estate 8×9 (33.3 × 37.5 ft, 108 pcs), solid bays migrate outward into garden privacy fences while glazed bays slot into the new primary veranda view. Every Jamaican dollar spent on a modular timber cassette remains liquid architectural hardware.',
     ],
     marginNote:
       'Lifecycle reuse rate: 100% of lower wall & upper clerestory cassettes unbolt cleanly for relocation.',
@@ -209,7 +205,7 @@ const TECHNICAL_SECTIONS = [
       ['Carry Team', '2 adults using integrated inner-frame carry cutouts'],
       ['Max Track Slope', 'Up to 28° manual carry; winch sled above 28°'],
       ['Staging Sequence', 'Floor/Curb → Rear Wall → Side Walls → Front → Clerestory → Roof'],
-      ['Assembly Time', 'Mini (36 pcs): ~2.5 days · Base (100 pcs): ~5.6 days'],
+      ['Assembly Time', 'Studio 4×3 (36 pcs): ~2.5 days · Residence 9×6 (96 pcs): ~5.3 days'],
     ],
   },
 ];
@@ -223,7 +219,6 @@ const BRAND_SWATCHES = [
 ];
 
 export function BooksAndFounderWorkspace({
-  activeSpecSystem,
   siteSettings,
 }: BooksAndFounderWorkspaceProps) {
   const [subTab, setSubTab] = useState<'book' | 'papers' | 'founder' | 'studio'>('book');
@@ -239,7 +234,6 @@ export function BooksAndFounderWorkspace({
   const [activePaperId, setActivePaperId] = useState('4.2');
   const [activeToleranceId, setActiveToleranceId] = useState<'dado' | 'bolt' | 'jig' | 'face'>('dado');
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const TOLERANCE_CALLOUTS = {
     dado: {
@@ -322,17 +316,6 @@ export function BooksAndFounderWorkspace({
     );
   };
 
-  const masterPrompt = buildMasterPrompt({
-    shape: 'square',
-    dimensions: '40′ × 40′',
-    baysPerFacade: 9,
-    solidPct: 50,
-    louverPct: 25,
-    glazingPct: 25,
-    specSystem: activeSpecSystem,
-    imageCount: 3,
-  });
-
   const handleCopyHex = async (hex: string) => {
     try {
       await navigator.clipboard.writeText(hex);
@@ -341,16 +324,6 @@ export function BooksAndFounderWorkspace({
     }
     setCopiedHex(hex);
     setTimeout(() => setCopiedHex(null), 1600);
-  };
-
-  const handleCopyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(masterPrompt);
-    } catch {
-      // ignore
-    }
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 1800);
   };
 
   return (
@@ -1011,10 +984,10 @@ export function BooksAndFounderWorkspace({
               </h3>
               <dl className="space-y-3 text-xs divide-y divide-[#EFF1EE]">
                 {[
-                  ['2022', 'First 40×40 modular timber panel studies and Jamaican lumber yard cost models.'],
+                  ['2022', 'First 50-inch modular timber cassette studies and Jamaican lumber yard cost models.'],
                   ['2024', 'Prototype 50-inch compression frame milled with 1/2" inner groove and concealed M12 edge bolts.'],
                   ['2025', 'Mill 01 opens four dedicated bays (Cutting, CNC Groove, Edge-Bolt Prep, Bridge-Crane QC).'],
-                  ['2026', 'Neueklasse Edition 26 December 2026: Mini, Front, Hall, Base, and 40×40 Square open for islandwide yard requisition.'],
+                  ['2026', 'Neueklasse Edition 26 December 2026: Module 1×0, Veranda 5×0, Studio 4×3, Pavilion 6×4, Residence 9×6, and Estate 8×9 open for islandwide yard requisition.'],
                 ].map(([year, text]) => (
                   <div key={year} className="pt-3 first:pt-0 grid grid-cols-12 gap-2">
                     <dt className="col-span-3 font-mono font-semibold text-[#8F5B30]">{year}</dt>
@@ -1072,8 +1045,8 @@ export function BooksAndFounderWorkspace({
               {[
                 {
                   src: HOUSE_MEDIA.baseFlagship.src,
-                  title: 'Base Residence (9×7 Bays · 40-ft Span)',
-                  file: 'JH_Base_Flagship.jpg',
+                  title: 'Residence 9×6 (37.5 × 25.0 ft · 96 Cassettes)',
+                  file: 'JH_Residence_9x6.jpg',
                   isCad: false,
                 },
                 {
@@ -1148,39 +1121,6 @@ export function BooksAndFounderWorkspace({
                 </figure>
               ))}
             </div>
-          </div>
-
-          <div className="bg-[#FFFFFF] border border-[#E3E5E2] rounded-[28px] p-6 sm:p-8 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-xl font-semibold text-[#131314]">
-                  Master Visualization Prompt Template
-                </h2>
-                <p className="text-xs text-[#5F6368]">
-                  Synced to your active specification ({activeSpecSystem === 'locked-timber' ? 'Locked Timber 50×90' : `${siteSettings.brandName} Live 50×98`}).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyPrompt}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] cursor-pointer whitespace-nowrap transition-colors"
-              >
-                {copiedPrompt ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    Copied Prompt
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    Copy Master Prompt
-                  </>
-                )}
-              </button>
-            </div>
-            <p className="font-mono text-xs leading-relaxed text-[#2F3130] bg-[#EFF1EE] rounded-2xl p-4">
-              {masterPrompt}
-            </p>
           </div>
         </div>
       )}

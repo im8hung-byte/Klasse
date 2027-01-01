@@ -395,10 +395,10 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {(
                 [
-                  ['mini', 'Mini Pavilion (20×20)'],
-                  ['front', 'Front Veranda Run (5 Bays)'],
-                  ['hall', 'Hall Pavilion (7×4 Bays)'],
-                  ['base', 'Base Residence (9×7 Bays)'],
+                  ['mini', 'Studio 4×3 (16.7 × 12.5 ft · 36 pcs)'],
+                  ['front', 'Veranda 5×0 (20.8 × 4.2 ft · 15 pcs)'],
+                  ['hall', 'Pavilion 6×4 (25.0 × 16.7 ft · 58 pcs)'],
+                  ['base', 'Residence 9×6 (37.5 × 25.0 ft · 96 pcs)'],
                 ] as const
               ).map(([key, label]) => (
                 <div key={key}>
