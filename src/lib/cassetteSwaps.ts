@@ -218,7 +218,7 @@ export function getPresetRealityCapability(presetId: PresetId): PresetRealityCap
     case 'base':
       return {
         presetId,
-        photoLabel: '360° Photo + 3D',
+        photoLabel: 'Live 3D + Plates',
         hasFullOrbitPhotos: true,
         hasDualWallPhoto: true,
         photographedSides: ['front', 'left', 'rear'],
@@ -226,7 +226,7 @@ export function getPresetRealityCapability(presetId: PresetId): PresetRealityCap
     case 'square-40':
       return {
         presetId,
-        photoLabel: 'Dual-Wall + 3D',
+        photoLabel: 'Live 3D + Plate',
         hasFullOrbitPhotos: false,
         hasDualWallPhoto: true,
         photographedSides: ['front', 'left'],
@@ -235,7 +235,7 @@ export function getPresetRealityCapability(presetId: PresetId): PresetRealityCap
     case 'hall':
       return {
         presetId,
-        photoLabel: 'Front Photo + 3D',
+        photoLabel: 'Live 3D + Plate',
         hasFullOrbitPhotos: false,
         hasDualWallPhoto: false,
         photographedSides: ['front'],
@@ -245,7 +245,7 @@ export function getPresetRealityCapability(presetId: PresetId): PresetRealityCap
     default:
       return {
         presetId,
-        photoLabel: presetId === 'front' ? 'Front Photo + 3D' : 'Live 3D Sync',
+        photoLabel: presetId === 'front' ? 'Live 3D + Plate' : 'Live 3D Exact',
         hasFullOrbitPhotos: false,
         hasDualWallPhoto: false,
         photographedSides: presetId === 'front' ? ['front'] : [],

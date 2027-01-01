@@ -7,12 +7,14 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   BAY_WIDTH_IN,
+  computeRoofRows,
   ConfigState,
   FloorBayType,
   getInteriorPartitionSegments,
   normalizeFloorBays,
   normalizeRoofBays,
   normalizeUpperWalls,
+  ROOF_PITCH_SLOPE,
   RoofBayType,
   SitePlacementMode,
   SunPresetId,
@@ -41,6 +43,7 @@ import {
   buildDetachedSteelPostGarage,
   DETACHED_GARAGE_GAP_M,
   DETACHED_GARAGE_WIDTH_M,
+  getDetachedGarageLayout,
 } from '../lib/garageVehicles3D';
 
 export type CameraViewMode =
@@ -98,7 +101,7 @@ interface HouseMaterialBank {
   furnitureWood: THREE.MeshStandardMaterial;
   fabricSofa: THREE.MeshStandardMaterial;
   pendantLamp: THREE.MeshStandardMaterial;
-  gutterPvc: THREE.MeshStandardMaterial;
+  gutterGalv: THREE.MeshStandardMaterial;
   contactShadow: THREE.MeshBasicMaterial;
   rectContactShadow: THREE.MeshBasicMaterial;
   palmBark: THREE.MeshStandardMaterial;
@@ -500,7 +503,7 @@ export function HouseViewport3D({
         emissiveIntensity: 1.35,
         roughness: 0.35,
       }),
-      gutterPvc: new THREE.MeshStandardMaterial({
+      gutterGalv: new THREE.MeshStandardMaterial({
         color: 0x7b838b,
         roughness: 0.36,
         metalness: 0.58,
@@ -1584,11 +1587,12 @@ export function HouseViewport3D({
       foundationGroup.add(slab);
     }
 
-    // Discrete 50-inch Modular Floor Cassettes (FL: PL Structural Ply / CD Cedar Deck / CN Concrete Inlay)
-    // Always clickable in BOTH Live 3D and Site & Foundation modes!
+    // Discrete 50-inch Modular Floor Cassettes synchronized 1:1 with BOM computeRoofRows()
     const floorCassettesGroup = new THREE.Group();
     const normalizedFloorBays = normalizeFloorBays(baysX, config.floorBays);
-    const floorRows = Math.max(1, baysZ || 1);
+    const canonicalDepthIn = (baysZ > 0 ? baysZ : 1) * BAY_WIDTH_IN;
+    const canonicalLowerIn = config.specSystem === 'locked-timber' ? 90 : 98;
+    const floorRows = computeRoofRows(canonicalDepthIn, canonicalLowerIn);
     const floorRowD = depthM / floorRows;
     const floorCassetteH = config.floorType === 'ply-cassettes' ? 0.0889 : 0.055;
     for (let ix = 0; ix < baysX; ix++) {
@@ -1656,39 +1660,39 @@ export function HouseViewport3D({
       refs.disposeGarageMaterials = garageResult.disposeMaterials;
       foundationGroup.add(garageResult.group);
     } else if (foundationOnly && !isSingleLine && baysX >= 4) {
-      // Site & Foundation Engineering Pad: show the 15-ft detached 2-car garage gravel apron + 6 steel-post footings
-      const garageW = DETACHED_GARAGE_WIDTH_M;
-      const garageD = 6.2;
-      const garageCenterX = -widthM / 2 - DETACHED_GARAGE_GAP_M - garageW / 2;
-      const garageCenterZ = depthM * 0.08;
+      // Site & Foundation Pad uses exact getDetachedGarageLayout() matching Live 3D garage 1:1
+      const gLayout = getDetachedGarageLayout(widthM, depthM);
       const gravelPad = new THREE.Mesh(
-        new THREE.BoxGeometry(garageW + 1.4, 0.12, garageD + 1.6),
+        new THREE.BoxGeometry(gLayout.padW, 0.08, gLayout.padD),
         materials.gravel,
       );
-      gravelPad.position.set(garageCenterX, 0.02, garageCenterZ);
+      gravelPad.position.set(gLayout.centerX, 0.035, gLayout.centerZ + gLayout.padCenterZ);
       gravelPad.receiveShadow = recv;
       foundationGroup.add(gravelPad);
 
-      // 6 Concrete Pier Footings for the 2-Car Steel-Post Garage
-      for (const px of [-garageW / 2 + 0.25, 0, garageW / 2 - 0.25]) {
-        for (const pz of [-garageD / 2 + 0.25, garageD / 2 - 0.25]) {
+      // 6 Concrete Pier Footings matching exact 6"x6" HSS steel-post locations (including offset center divider)
+      for (const px of gLayout.colPositions) {
+        for (const pz of gLayout.rowPositions) {
           const footing = new THREE.Mesh(
-            new THREE.BoxGeometry(0.36, 0.26, 0.36),
+            new THREE.BoxGeometry(gLayout.footingSizeM, 0.22, gLayout.footingSizeM),
             materials.concrete,
           );
-          footing.position.set(garageCenterX + px, 0.13, garageCenterZ + pz);
+          footing.position.set(gLayout.centerX + px, 0.1, gLayout.centerZ + pz);
           footing.castShadow = cast;
+          footing.receiveShadow = recv;
           foundationGroup.add(footing);
         }
       }
 
-      // 15-ft Lawn Separation Stepping Stones between House Pad & Detached Garage Pad
-      for (let s = 0; s < 3; s++) {
+      // 5 Concrete Stepping Stones crossing the exact 15-ft (4.572m) separation gap
+      for (const sx of gLayout.steppingStoneXs) {
         const stone = new THREE.Mesh(
-          new THREE.BoxGeometry(0.8, 0.05, 0.55),
+          new THREE.BoxGeometry(0.56, 0.06, 0.72),
           materials.concrete,
         );
-        stone.position.set(-widthM / 2 - 1.15 - s * 1.1, 0.025, garageCenterZ + 0.6);
+        stone.position.set(sx, 0.025, gLayout.steppingStoneZ);
+        stone.castShadow = cast;
+        stone.receiveShadow = recv;
         foundationGroup.add(stone);
       }
     }
@@ -2013,9 +2017,8 @@ export function HouseViewport3D({
       const overhangZ = 0.68;
       const roofW = widthM + overhangX * 2;
       const roofD = depthM + overhangZ * 2;
-      // Authentic 2% rear drainage fall (1/4" per foot) — sleek low-slung pavilion profile
-      // matching our architectural photography, with rafters bearing directly over level clerestories
-      const pitchRad = 0.018;
+      // Exact 2% mono-slope rear drainage fall matching cassetteMath.ts & PE structural calcs
+      const pitchRad = Math.atan(ROOF_PITCH_SLOPE);
 
       // Sleek 4-sided hollow perimeter 2x4 cedar top plate (3.0" tall) sitting flush over level clerestories
       const headerH = 0.076;
@@ -2166,9 +2169,12 @@ export function HouseViewport3D({
         roofAssembly.add(endRafter);
       }
 
-      // Discrete 50-inch Modular Roof Cassettes (RF: ZN Corrugated Zinc / SK Skylight / IN Insulated Cedar)
+      // Discrete 50-inch Modular Roof Cassettes synchronized 1:1 with BOM computeRoofRows()
       const normalizedRoofBays = normalizeRoofBays(baysX, config.roofBays);
-      const roofRows = Math.max(1, Math.round(roofD / lowerH));
+      const roofRows = computeRoofRows(
+        (baysZ > 0 ? baysZ : 1) * BAY_WIDTH_IN,
+        config.specSystem === 'locked-timber' ? 90 : 98,
+      );
       const roofPanelD = roofD / roofRows;
       for (let ix = 0; ix < baysX; ix++) {
         const rType: RoofBayType = normalizedRoofBays[ix] ?? 'ZN';
@@ -2230,25 +2236,47 @@ export function HouseViewport3D({
       // Rear 6" half-round galvanized eaves gutter seated cleanly beneath the rear zinc drip edge
       const rearEaveY =
         roofPivotY + 0.036 * Math.cos(pitchRad) - (roofD / 2) * Math.sin(pitchRad);
+      const gutterZ = -roofD / 2 - 0.05;
       const gutterY = rearEaveY - 0.055;
       const gutter = new THREE.Mesh(
         new THREE.CylinderGeometry(0.066, 0.066, roofW, 12, 1, false, 0, Math.PI),
-        materials.gutterPvc,
+        materials.gutterGalv,
       );
       gutter.rotation.z = Math.PI / 2;
       gutter.rotation.x = Math.PI;
-      gutter.position.set(0, gutterY, -roofD / 2 - 0.05);
+      gutter.position.set(0, gutterY, gutterZ);
       roofGroup.add(gutter);
 
-      const downpipeH = gutterY - floorTopY + 0.12;
+      // Galvanized downspout connected directly from rear eaves gutter via angled elbow drop
+      const downpipeX = widthM / 2 + 0.18;
+      const wallDownpipeZ = -depthM / 2 - 0.12;
+      const dropStubH = 0.18;
+      const dropStub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, dropStubH, 10),
+        materials.gutterGalv,
+      );
+      dropStub.position.set(downpipeX, gutterY - dropStubH / 2, gutterZ);
+      roofGroup.add(dropStub);
+
+      const elbowLen = Math.abs(wallDownpipeZ - gutterZ);
+      const elbow = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, elbowLen, 10),
+        materials.gutterGalv,
+      );
+      elbow.rotation.x = Math.PI / 2;
+      elbow.position.set(downpipeX, gutterY - dropStubH, (gutterZ + wallDownpipeZ) / 2);
+      roofGroup.add(elbow);
+
+      const downpipeTopY = gutterY - dropStubH;
+      const downpipeH = Math.max(0.2, downpipeTopY - (floorTopY - 0.14));
       const downpipe = new THREE.Mesh(
         new THREE.CylinderGeometry(0.04, 0.04, downpipeH, 10),
-        materials.gutterPvc,
+        materials.gutterGalv,
       );
       downpipe.position.set(
-        widthM / 2 + 0.18,
-        floorTopY + downpipeH / 2 - 0.08,
-        -depthM / 2 - 0.14,
+        downpipeX,
+        downpipeTopY - downpipeH / 2,
+        wallDownpipeZ,
       );
       roofGroup.add(downpipe);
 

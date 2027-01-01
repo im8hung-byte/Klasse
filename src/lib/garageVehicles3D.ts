@@ -72,6 +72,60 @@ export function getDetachedGarageSpec(): DetachedGarageSpec {
   };
 }
 
+export interface DetachedGarageLayout {
+  gapM: number;
+  widthM: number;
+  depthM: number;
+  clearHeightM: number;
+  steelPostSizeM: number;
+  centerX: number;
+  centerZ: number;
+  padW: number;
+  padD: number;
+  padCenterZ: number;
+  colPositions: [number, number, number];
+  rowPositions: [number, number];
+  footingSizeM: number;
+  steppingStoneXs: number[];
+  steppingStoneZ: number;
+}
+
+/** Single geometric source of truth for the detached 15-ft 2-car steel-post garage footprint & footings. */
+export function getDetachedGarageLayout(
+  houseWidthM: number,
+  houseDepthM: number,
+): DetachedGarageLayout {
+  const gw = DETACHED_GARAGE_WIDTH_M;
+  const gd = DETACHED_GARAGE_DEPTH_M;
+  const houseLeftEdgeX = -houseWidthM / 2;
+  const garageRightEdgeX = houseLeftEdgeX - DETACHED_GARAGE_GAP_M;
+  const centerX = garageRightEdgeX - gw / 2;
+  const centerZ = Math.max(0.15, (houseDepthM - gd) * 0.1);
+  const insetX = 0.28;
+  const spanX = gw - insetX * 2;
+  const steppingStoneXs: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    steppingStoneXs.push(garageRightEdgeX + ((i + 0.5) / 5) * DETACHED_GARAGE_GAP_M);
+  }
+  return {
+    gapM: DETACHED_GARAGE_GAP_M,
+    widthM: gw,
+    depthM: gd,
+    clearHeightM: GARAGE_CLEAR_HEIGHT_M,
+    steelPostSizeM: 0.1524,
+    centerX,
+    centerZ,
+    padW: gw + 1.5,
+    padD: gd + 3.0,
+    padCenterZ: 0.95,
+    colPositions: [-spanX / 2, -gw * 0.11, spanX / 2],
+    rowPositions: [-gd / 2 + 0.28, gd / 2 - 0.28],
+    footingSizeM: 0.42,
+    steppingStoneXs,
+    steppingStoneZ: centerZ + gd * 0.22,
+  };
+}
+
 /**
  * Builds the detached simple wood-built 2-car steel-post garage strictly 15 ft
  * (4.572m) left of the single-story modular cassette house, sitting on its own
@@ -99,26 +153,20 @@ export function buildDetachedSteelPostGarage(
   };
 
   const spec = getDetachedGarageSpec();
-  const gw = spec.widthM;
-  const gd = spec.depthM;
-  const clearH = spec.clearHeightM;
-
-  // Strictly 15 feet (4.572m) of lush green lawn between house left wall and garage right edge
-  const houseLeftEdgeX = -houseWidthM / 2;
-  const garageRightEdgeX = houseLeftEdgeX - DETACHED_GARAGE_GAP_M;
-  const garageCenterX = garageRightEdgeX - gw / 2;
-  const garageCenterZ = Math.max(0.15, (houseDepthM - gd) * 0.1);
+  const layout = getDetachedGarageLayout(houseWidthM, houseDepthM);
+  const gw = layout.widthM;
+  const gd = layout.depthM;
+  const clearH = layout.clearHeightM;
+  const garageCenterX = layout.centerX;
+  const garageCenterZ = layout.centerZ;
 
   // Subtle concrete stepping stones crossing the 15-ft lush green yard gap
-  const stepCount = 5;
-  for (let i = 0; i < stepCount; i++) {
-    const t = (i + 0.5) / stepCount;
-    const sx = garageRightEdgeX + t * DETACHED_GARAGE_GAP_M;
+  for (const sx of layout.steppingStoneXs) {
     const stone = new THREE.Mesh(
       new THREE.BoxGeometry(0.56, 0.06, 0.72),
       sharedMats.concrete,
     );
-    stone.position.set(sx, 0.025, garageCenterZ + gd * 0.22);
+    stone.position.set(sx, 0.025, layout.steppingStoneZ);
     stone.castShadow = cast;
     stone.receiveShadow = recv;
     root.add(stone);
@@ -138,13 +186,13 @@ export function buildDetachedSteelPostGarage(
   );
 
   // 1. Crushed Limestone Gravel Pad + Front Driveway Apron + Low Timber Gravel Curb
-  const padW = gw + 1.5;
-  const padD = gd + 3.0;
+  const padW = layout.padW;
+  const padD = layout.padD;
   const gravelPad = new THREE.Mesh(
     new THREE.BoxGeometry(padW, 0.08, padD),
     sharedMats.gravel,
   );
-  gravelPad.position.set(0, 0.035, 0.95);
+  gravelPad.position.set(0, 0.035, layout.padCenterZ);
   gravelPad.receiveShadow = recv;
   garageGroup.add(gravelPad);
 
@@ -155,7 +203,7 @@ export function buildDetachedSteelPostGarage(
     new THREE.BoxGeometry(padW + 0.08, curbH, curbT),
     sharedMats.cedarFrame,
   );
-  rearCurb.position.set(0, curbH / 2, 0.95 - padD / 2);
+  rearCurb.position.set(0, curbH / 2, layout.padCenterZ - padD / 2);
   rearCurb.receiveShadow = recv;
   garageGroup.add(rearCurb);
 
@@ -164,19 +212,15 @@ export function buildDetachedSteelPostGarage(
       new THREE.BoxGeometry(curbT, curbH, padD),
       sharedMats.cedarFrame,
     );
-    sideCurb.position.set(sx, curbH / 2, 0.95);
+    sideCurb.position.set(sx, curbH / 2, layout.padCenterZ);
     sideCurb.receiveShadow = recv;
     garageGroup.add(sideCurb);
   }
 
   // 2. Dark Charcoal 6"x6" Steel Posts on Concrete Pad Footings (open front & sides)
-  const insetX = 0.28;
-  const spanX = gw - insetX * 2;
-  // Clear-span 3-column post layout: Left outer | center divider between Ford Interceptor & G80 M3 | Right outer
-  const colPositions: number[] = [-spanX / 2, -gw * 0.11, spanX / 2];
-  const rowZFront = gd / 2 - 0.28;
-  const rowZRear = -gd / 2 + 0.28;
-  const rowPositions: number[] = [rowZRear, rowZFront];
+  const colPositions: number[] = layout.colPositions;
+  const [rowZRear, rowZFront] = layout.rowPositions;
+  const rowPositions: number[] = layout.rowPositions;
 
   // Low mono-slope pitch matching the house (higher at front +Z, sloping gently to rear -Z)
   const frontBeamY = clearH + 0.42; // ~3.04m front eave underside
@@ -189,7 +233,7 @@ export function buildDetachedSteelPostGarage(
 
       // Concrete pad footing embedded in gravel
       const footing = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.22, 0.42),
+        new THREE.BoxGeometry(layout.footingSizeM, 0.22, layout.footingSizeM),
         sharedMats.concrete,
       );
       footing.position.set(px, 0.1, pz);

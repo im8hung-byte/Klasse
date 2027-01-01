@@ -169,7 +169,7 @@ export function HouseBuilderWorkspace({
   onUndo,
   onRedo,
 }: HouseBuilderWorkspaceProps) {
-  const [builderSubMode, setBuilderSubMode] = useState<'reality' | 'house' | 'site'>('reality');
+  const [builderSubMode, setBuilderSubMode] = useState<'reality' | 'house' | 'site'>('house');
   const [realityViewMode, setRealityViewMode] = useState<RealityViewMode>('orbit');
   const [inspectorStep, setInspectorStep] = useState<'baseline' | 'envelope' | 'takeoff' | 'export'>('baseline');
   const [bayFamilyTab, setBayFamilyTab] = useState<CassetteSlotKind>('lower');
@@ -376,6 +376,25 @@ export function HouseBuilderWorkspace({
             <button
               type="button"
               role="tab"
+              aria-selected={builderSubMode === 'house'}
+              onClick={() => {
+                setBuilderSubMode('house');
+                if (realityViewMode === 'inside') {
+                  setRealityViewMode('orbit');
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                builderSubMode === 'house'
+                  ? 'bg-[#131314] text-[#F2F3F1] font-semibold shadow-sm'
+                  : 'text-[#5F6368] hover:text-[#131314]'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" aria-hidden="true" />
+              Live 3D
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={builderSubMode === 'reality'}
               onClick={() => {
                 setBuilderSubMode('reality');
@@ -397,26 +416,7 @@ export function HouseBuilderWorkspace({
               }`}
             >
               <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-              Photo Orbit
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={builderSubMode === 'house'}
-              onClick={() => {
-                setBuilderSubMode('house');
-                if (realityViewMode === 'inside') {
-                  setRealityViewMode('orbit');
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                builderSubMode === 'house'
-                  ? 'bg-[#131314] text-[#F2F3F1] font-semibold shadow-sm'
-                  : 'text-[#5F6368] hover:text-[#131314]'
-              }`}
-            >
-              <Box className="w-3.5 h-3.5" aria-hidden="true" />
-              Live 3D
+              Concept Plates
             </button>
             <button
               type="button"

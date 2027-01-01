@@ -156,7 +156,13 @@ export interface SiteEngineeringCheck {
 export const BAY_WIDTH_IN = 50;
 export const UPPER_HEIGHT_IN = 26;
 export const CASSETTE_DEPTH_IN = 3.5;
+export const ROOF_PITCH_SLOPE = 0.02; // Exact 2% mono-slope fall toward rear 6" galvanized gutter
 export const CORNER_TUBE_PRICE_JMD = 16495;
+
+/** Canonical number of modular 50"×90"/98" roof (or floor) cassette rows covering a house depth. */
+export function computeRoofRows(depthSpanIn: number, lowerHeightIn: number): number {
+  return Math.max(1, Math.ceil(depthSpanIn / Math.max(1, lowerHeightIn)));
+}
 
 export const JAMAICAN_PARISHES = [
   'Kingston',
@@ -885,7 +891,7 @@ export function validateBaySwap(
       return {
         allowed: false,
         ruleCode: 'REQUIRES_DOOR',
-        message: 'Blocked: Enclosed residences must keep at least one 50×98" Door (DR) bay. Place a new DR bay first.',
+        message: 'Blocked: Enclosed residences must keep at least one Door (DR) cassette bay. Place a new DR bay first.',
       };
     }
   }
@@ -918,8 +924,8 @@ export function computeHouseMetrics(
   const depthSpanIn = baysZ > 0 ? baysZ * BAY_WIDTH_IN : BAY_WIDTH_IN;
   const frontSpanFt = Number((frontSpanIn / 12).toFixed(2));
   const depthSpanFt = Number((depthSpanIn / 12).toFixed(2));
-  const footprintSqFt =
-    baysZ > 0 ? Math.round(frontSpanFt * depthSpanFt) : Math.round(frontSpanFt * 4.17);
+  // Compute footprint directly from exact inches (no intermediate rounding drift)
+  const footprintSqFt = Math.round((frontSpanIn * depthSpanIn) / 144);
 
   const countsByWallType: Record<WallBayType, number> = {
     SO: 0,
@@ -951,8 +957,8 @@ export function computeHouseMetrics(
     }
   }
 
-  // Exact plan-area row coverage based on true cassette length (90" Locked Timber / 98" Live)
-  const roofRows = Math.max(1, Math.ceil(depthSpanIn / lowerHeightIn));
+  // Exact plan-area row coverage shared with 3D geometry (90" Locked Timber / 98" Live)
+  const roofRows = computeRoofRows(depthSpanIn, lowerHeightIn);
   const floorCassetteCount = config.floorType === 'ply-cassettes' ? baysX * roofRows : 0;
 
   const roofCassetteCount = config.roofOn ? baysX * roofRows : 0;
@@ -1090,7 +1096,8 @@ export function computeHouseMetrics(
   }
 
   if (config.roofOn) {
-    const gutterSticks = Math.max(1, Math.ceil(frontSpanFt / 13));
+    // Standard 10 ft Jamaican hardware length matching jamaicaMarketPricing.ts (qtyPerBaseHouse: 4)
+    const gutterSticks = Math.max(1, Math.ceil(frontSpanFt / 10));
     const gutterHardwareJmd =
       gutterSticks * 3195 +
       Math.max(0, gutterSticks - 1) * 695 +
@@ -1098,9 +1105,8 @@ export function computeHouseMetrics(
       1095 +
       Math.ceil(frontSpanFt / 3.28) * 195 +
       (baysZ >= 5 ? 36480 : 18240);
-    const gutterDisplayLengths = Math.max(1, Math.ceil(frontSpanFt / 10));
     bomItems.push({
-      label: `6" galvanized gutter kit (${gutterDisplayLengths}×10 ft)`,
+      label: `6" galvanized gutter kit (${gutterSticks}×10 ft)`,
       quantity: 1,
       unitPriceJmd: gutterHardwareJmd,
       subtotalJmd: gutterHardwareJmd,
@@ -1178,18 +1184,33 @@ export function computeHouseMetrics(
     roofCassetteCount * PIECE_CATALOGUE.RF.weightLbs +
     interiorWeightLbs;
 
+  const activeNormUppers = config.upperRow
+    ? normalizeUpperWalls(config.walls, config.upperWalls)
+    : null;
+  const activeUpperList = activeNormUppers
+    ? preset.isOpenRun || baysZ === 0
+      ? activeNormUppers.front
+      : [
+          ...activeNormUppers.front,
+          ...activeNormUppers.right,
+          ...activeNormUppers.rear,
+          ...activeNormUppers.left,
+        ]
+    : [];
+  const exactUpperGlazedCount = activeUpperList.filter((u) => u === 'UG').length;
+  const exactUpperSolidCount = activeUpperList.filter((u) => u === 'US').length;
+
   const materialsSummary = {
     plywoodSheets:
       solidAndService +
       interiorCounts.SO +
       interiorCounts.SV +
       floorCassetteCount +
-      Math.ceil(upperCassetteCount * 0.35),
+      Math.ceil(exactUpperSolidCount * 0.5),
     timberSticks2x4x16: Math.ceil(totalCassettes * 1.45),
     edgeBolts: totalCassettes * 4,
     zincSheets: roofCassetteCount,
-    glazedOpenings:
-      countsByWallType.GL + interiorCounts.GL + (config.upperRow ? upperCassetteCount : 0),
+    glazedOpenings: countsByWallType.GL + interiorCounts.GL + exactUpperGlazedCount,
     hinges: (countsByWallType.DR + interiorCounts.DR) * 3,
     estimatedShopDays: Math.max(1, Math.ceil(totalCassettes / 4)),
     totalWeightLbs,

@@ -329,5 +329,57 @@ test('shareable 3D config codec round-trips cleanly and rejects tampered strings
   }
 });
 
+test('ground-up math parity: roof rows, exact inches, 10ft gutter sticks, and upper counts', async () => {
+  const { computeRoofRows, ROOF_PITCH_SLOPE } = await import('./cassetteMath');
+  const { getDetachedGarageLayout, DETACHED_GARAGE_GAP_M } = await import('./garageVehicles3D');
+
+  assert.equal(ROOF_PITCH_SLOPE, 0.02);
+
+  // Base 9x7 Locked Timber: 4 roof rows (36 RF), exact 1,094 sq ft, 4x10ft gutter = 40ft covering 37.5ft
+  const baseCfg = createInitialConfig('base', 'locked-timber');
+  const baseMetrics = computeHouseMetrics(baseCfg);
+  assert.equal(computeRoofRows(baseMetrics.depthSpanIn, baseMetrics.lowerHeightIn), 4);
+  assert.equal(baseMetrics.roofCassetteCount, 9 * 4);
+  assert.equal(baseMetrics.footprintSqFt, Math.round((450 * 350) / 144));
+  const baseGutter = baseMetrics.bomItems.find((b) => b.label.includes('gutter'));
+  assert.ok(baseGutter?.label.includes('(4×10 ft)'));
+
+  // Square 40x40 9x9 Locked Timber: MUST be 5 roof rows (45 RF), not 6 (54 RF)
+  const sqCfg = createInitialConfig('square-40', 'locked-timber');
+  const sqMetrics = computeHouseMetrics(sqCfg);
+  assert.equal(computeRoofRows(sqMetrics.depthSpanIn, sqMetrics.lowerHeightIn), 5);
+  assert.equal(sqMetrics.roofCassetteCount, 9 * 5);
+  assert.equal(sqMetrics.footprintSqFt, Math.round((450 * 450) / 144));
+
+  // Upper bay swap exact counting: flipping 2 front UG uppers to US lowers glazedOpenings by 2 and raises plywood
+  const swappedUppers = {
+    ...baseCfg,
+    upperWalls: {
+      ...baseCfg.upperWalls!,
+      front: baseCfg.upperWalls!.front.map((u, idx) => (idx < 2 ? 'US' : u)),
+    },
+  };
+  const swappedMetrics = computeHouseMetrics(swappedUppers);
+  assert.equal(
+    swappedMetrics.materialsSummary.glazedOpenings,
+    baseMetrics.materialsSummary.glazedOpenings - 2,
+  );
+  assert.equal(
+    swappedMetrics.materialsSummary.plywoodSheets,
+    baseMetrics.materialsSummary.plywoodSheets + 1,
+  );
+
+  // Detached garage layout exact 15-ft gap & 6 footings
+  const gLayout = getDetachedGarageLayout(450 * 0.0254, 350 * 0.0254);
+  assert.equal(gLayout.gapM, DETACHED_GARAGE_GAP_M);
+  assert.equal(gLayout.colPositions.length, 3);
+  assert.equal(gLayout.rowPositions.length, 2);
+  assert.equal(gLayout.steppingStoneXs.length, 5);
+  const houseLeftEdgeX = -(450 * 0.0254) / 2;
+  const garageRightEdgeX = gLayout.centerX + gLayout.widthM / 2;
+  assert.ok(Math.abs(houseLeftEdgeX - garageRightEdgeX - DETACHED_GARAGE_GAP_M) < 0.0001);
+});
+
+
 
 

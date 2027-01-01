@@ -1824,7 +1824,7 @@ export function RealityViewport360({
                         : viewEngineOverride === 'live3d' || forceLive3D
                           ? 'Live 3D Reality'
                           : 'Live 3D Side'
-                : presetCapability.photoLabel}
+                : `Concept Plate · Use Live 3D for Exact Build`}
             </span>
             {selectedBayLabel && (
               <>
@@ -1857,7 +1857,7 @@ export function RealityViewport360({
                       ? 'Resized footprint — Live 3D renders exact bay count'
                       : !facadePlane
                         ? 'Unphotographed elevation — Live 3D active'
-                        : 'Show calibrated real-life architectural photograph'
+                        : 'Show illustrative architectural concept plate (Live 3D is exact geometry & vehicles)'
                   }
                   className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed ${
                     !isLive3DMode
@@ -1865,7 +1865,7 @@ export function RealityViewport360({
                       : 'text-[#C4C7C5] hover:text-white'
                   }`}
                 >
-                  Photo
+                  Plates
                 </button>
                 <button
                   type="button"

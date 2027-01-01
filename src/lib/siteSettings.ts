@@ -38,9 +38,9 @@ export const DEFAULT_PIECE_PRICES: Record<PieceCode, number> = {
 
 export const DEFAULT_PRESET_REFERENCE_PRICES: Record<'mini' | 'front' | 'hall' | 'base', number> = {
   mini: 828743,
-  front: 404042,
+  front: 407932,
   hall: 1467597,
-  base: 2193257,
+  base: 2197147,
 };
 
 export const APP_NAME_BOLT = '⚡';
