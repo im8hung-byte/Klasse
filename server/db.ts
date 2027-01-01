@@ -51,6 +51,10 @@ export function convertPlaceholdersToPg(sql: string): string {
 }
 
 function detectPostgresSsl(connectionString: string): boolean | { rejectUnauthorized: false } {
+  const envSsl = process.env.DATABASE_SSL?.trim().toLowerCase();
+  if (envSsl === 'false' || envSsl === '0' || envSsl === 'disable') {
+    return false;
+  }
   const lower = connectionString.toLowerCase();
   if (lower.includes('sslmode=disable') || lower.includes('localhost') || lower.includes('127.0.0.1')) {
     return false;
@@ -731,15 +735,24 @@ export async function initDatabaseSchema(
   `);
 
   // Safe idempotent column migrations for existing databases
-  try {
-    await db.exec('ALTER TABLE orders ADD COLUMN user_id INTEGER');
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.exec("ALTER TABLE jamaica_material_costs ADD COLUMN price_source TEXT NOT NULL DEFAULT 'estimated'");
-  } catch {
-    // Column already exists
+  if (db.dialect === 'postgres') {
+    await db.exec('ALTER TABLE orders ADD COLUMN IF NOT EXISTS user_id INTEGER');
+    await db.exec(
+      "ALTER TABLE jamaica_material_costs ADD COLUMN IF NOT EXISTS price_source TEXT NOT NULL DEFAULT 'estimated'",
+    );
+  } else {
+    try {
+      await db.exec('ALTER TABLE orders ADD COLUMN user_id INTEGER');
+    } catch {
+      // Column already exists
+    }
+    try {
+      await db.exec(
+        "ALTER TABLE jamaica_material_costs ADD COLUMN price_source TEXT NOT NULL DEFAULT 'estimated'",
+      );
+    } catch {
+      // Column already exists
+    }
   }
 
   // Seed initial settings if empty
