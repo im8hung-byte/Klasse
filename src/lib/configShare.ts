@@ -19,6 +19,10 @@ import {
   WallBayType,
   WallSide,
 } from './cassetteMath';
+import {
+  CustomizationSelection,
+  sanitizeCustomizationForModel,
+} from './customizationCatalog';
 
 export interface ParcelPreset {
   id: string;
@@ -131,6 +135,7 @@ interface CompactSharePayload {
   };
   rb?: RoofBayType[];
   fb?: FloorBayType[];
+  c?: Partial<CustomizationSelection>;
 }
 
 function toBase64Url(input: string): string {
@@ -199,6 +204,7 @@ export function encodeConfigToShareParam(config: ConfigState): string {
       : undefined,
     rb: config.roofBays,
     fb: config.floorBays,
+    c: config.customization,
   };
   return toBase64Url(JSON.stringify(payload));
 }
@@ -266,6 +272,11 @@ export function decodeConfigFromShareParam(param: string): ConfigState | null {
         }
       : undefined;
 
+    const approxSqFt =
+      parsed.p === 'one-piece'
+        ? 0
+        : Math.round(((front.length * 50) / 12) * ((Math.max(1, right.length) * 50) / 12));
+
     return {
       ...base,
       specSystem: parsed.s,
@@ -274,6 +285,7 @@ export function decodeConfigFromShareParam(param: string): ConfigState | null {
       upperRow: parsed.u === 1,
       roofOn: parsed.r === 1,
       interiorLayout,
+      customization: sanitizeCustomizationForModel(parsed.c, parsed.p, approxSqFt),
       walls,
       upperWalls: normalizeUpperWalls(walls, rawUw),
       roofBays: normalizeRoofBays(front.length, sanitizeTyped(parsed.rb, VALID_ROOFS)),

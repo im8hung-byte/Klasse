@@ -1,35 +1,49 @@
-# Test Results Record — Modular Cassette Studio
+# AUTOMATED & LIVE E2E TEST RESULTS
 
-## Summary of Latest Verified Execution (2027-01-01)
-
-| Test Suite | Command / Tool | Scope Covered | Result | Exact Metrics |
-| :--- | :--- | :--- | :--- | :--- |
-| **Unit, Domain, Asset & Backend API Suite** | `npm test` (`tsx --test src/lib/*.test.ts server/backend.test.ts`) | Cassette BOM math, structural ASCE 7-22 engineering, architectural analytics, single authoritative model registry, zero-orphan image hygiene, orbit/Street View math, SQL schema, auth/cookies, IDOR isolation, CSRF PoC, order anti-tamper pricing, backup checksum restore | `PASS` | **96 / 96 passed** (`0` failed, `0` skipped, `3.60 s`) |
-| **TypeScript Static Type Check** | `npm run lint` (`tsc --noEmit`) | Strict full-stack TypeScript compilation across `src/`, `server/`, `server.ts`, `scripts/` | `PASS` | **0 errors** |
-| **Production Bundle Build** | `npm run build` (`vite build`) | Production Rollup/Vite bundling, Tailwind CSS 4 compilation, code-splitting, asset copy | `PASS` | **Built cleanly** (`dist/` total `118 MB`, `public/assets/images/` `22 MB`) |
-| **Playwright Multi-Viewport Live E2E** | `npm run test:e2e` (`node scripts/e2e-verify.mjs`) | Live `http://localhost:3000` across Desktop (`1440×900`), Tablet (`768×1024`), Mobile (`390×844`) covering `/`, `/dashboard`, `/studio`, `/cassettes`, `/staff` | `PASS` | **0 console errors**, **0 failed requests**, **0 broken images**, **0 missing alts**, **0 a11y issues**, **0 px horizontal overflow** |
-| **Dependency Vulnerability Audit** | `bun audit` | Full dependency graph (`bun.lock`) | `PASS` | **0 vulnerabilities across 309 packages** |
-| **Live Health Endpoint Check** | `curl -s http://localhost:3000/api/health` | Runtime server availability and live SQL database ping | `PASS` | `{"ok":true,"status":"ready","dbConnected":true,"dialect":"sqlite","dbPingMs":1}` |
+**Verification Run Date:** 2027-01-01
+**Node Runtime:** `v22.24.0`
+**Database Backends:** SQLite 3 (local/test) & PostgreSQL 16 (production schema parity verified)
 
 ---
 
-## Verified Model-by-Model Live Browser Results (`e2e-verify.mjs` on `/studio`)
+## 1. Static Analysis, Build & Bundle Budget
 
-| Preset ID | Expected Name | Live Pill Rendered | Distinct Stage Image Loaded (`naturalWidth > 0`) | Rotation Enabled | Result |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `one-piece` | `Module 1×0` | `Module 1×0 · 1 pc` | `/assets/images/cassette_solid_50x98_1798588423955.jpg` | `true` | `PASS` |
-| `front` | `Veranda 5×0` | `Veranda 5×0 · 15 pcs` | `/assets/images/preset_front_5bay_true_1798761356604.jpg` | `true` | `PASS` |
-| `mini` | `Studio 4×3` | `Studio 4×3 · 36 pcs` | `/assets/images/mini_4x3_fixed_1798809428163.jpg` | `true` (rotated `mini-front` → `mini-carry`) | `PASS` |
-| `hall` | `Pavilion 6×4` | `Pavilion 6×4 · 58 pcs` | `/assets/images/pavilion_6x4_front_verified.jpg` | `true` | `PASS` |
-| `base` | `Residence 9×6` | `Residence 9×6 · 96 pcs` | `/assets/images/compound_base_front_solid_dr_1798763374037.jpg` | `true` | `PASS` |
-| `square-40` | `Estate 8×9` | `Estate 8×9 · 108 pcs` | `/assets/images/estate_8x9_front_verified.jpg` | `true` | `PASS` |
+| Check | Command | Outcome | Details |
+| --- | --- | --- | --- |
+| TypeScript Strict Check | `npm run lint` (`tsc --noEmit`) | **PASS** | `0` errors across frontend, shared engines, and Express backend |
+| Production Bundle Build | `npm run build` (`vite build`) | **PASS** | Clean build with lazy-loaded workspaces |
+| Main Entry Chunk Size | `stat dist/assets/index-*.js` | **PASS** | `276,641 bytes` (Budget `< 665,600 bytes`) |
+| Environment & Render Blueprint Check | `npm run env:check` | **PASS** | 28 `.env.example` vars verified; `render.yaml` 21/21 setup keys synced |
 
 ---
 
-## Interactive & Security Verification Highlights
-- **Live Facade Customization**: Clicked Bay 1 in Reality Studio — swapped cleanly from `1·SO` to `1·GL` with live BOM update (`builderBaySwapped: true`).
-- **HttpOnly Cookie Session Reload**: Registered customer via `/dashboard`, reloaded full page, confirmed session persisted (`cookieSessionPersistedAfterReload: true`) with empty `sessionStorageKeys: []` and `localStorageTokenHits: []`.
-- **Cross-Site Request Protection (CSRF PoC)**: Forged cross-site cookie `POST /api/projects` (`Origin: https://evil-attacker.example`, no `X-Requested-With`) blocked with HTTP `403`; same-origin and `X-Requested-With: fetch` requests succeeded with HTTP `201`.
-- **Cross-User Isolation (IDOR PoC)**: Customer B attempting `GET`/`PUT`/`DELETE` on Customer A's project received HTTP `404`; Customer B attempting to message Customer A's order received HTTP `403`.
-- **Server-Side Pricing & Authoritative Naming PoC**: Tampered `base` house requisition (`cassetteCount: 1, totalJmd: 100`) was overridden server-side to `96` cassettes, `J$2,125,003`, and persisted summary `Residence 9×6 · 9×6 Bays (50×90 Locked)`.
-- **Backup Integrity PoC**: Tampered SHA-256 checksum rejected with HTTP `400`; valid backup restored deleted project atomically with HTTP `200`.
+## 2. Unit & SQL Backend Integration Test Suite (`npm test`)
+
+**Result:** **`102 passed, 0 failed, 0 skipped`** (`duration ~4.5s`)
+
+| Test File | Coverage Area | Status |
+| --- | --- | --- |
+| `src/lib/cassetteMath.test.ts` | 50-inch bay math, BOM totals, interior partitions, standalone/linear models | **PASS** |
+| `src/lib/modelRegistry.test.ts` | 1:1 lockstep across all 6 canonical models, starter kits & project dossiers | **PASS** |
+| `src/lib/mediaAssets.test.ts` | Asset existence on disk, caption accuracy, zero orphaned images | **PASS** |
+| `src/lib/streetViewTour.test.ts` | Multi-angle photographic tours across all 6 models, zero missing files | **PASS** |
+| `src/lib/expansionEngines.test.ts` | Customization gating & URL round-trip, 100% milestone reconciliation & financing math, hillside site-fit rotation/conflict math, real 3-page `%PDF-` byte output | **PASS** |
+| `src/lib/structuralEngineering.test.ts` | ASCE 7-22 wind/seismic/uplift calculations & PE calc sheet | **PASS** |
+| `src/lib/panoramaMath.test.ts` & `orbitEngine.test.ts` & `renderPipeline.test.ts` | Orbit/panorama math, homography, WebGPU fallback, progressive queue | **PASS** |
+| `server/backend.test.ts` | Auth/RBAC, CSRF origin guard, HttpOnly sessions, anti-tamper pricing, SQL transactions, rate limiting, Formal Quotations (`QT-...`), Slot Reservations (`RES-...`) + `409` duplicate guard + capacity release, Mill QC checkpoints, Jamaica-bounded SRTM elevation lookup | **PASS** |
+
+---
+
+## 3. Live Multi-Device Playwright E2E Verification (`npm run test:e2e`)
+
+Executed against the live restarted server (`http://localhost:3000`):
+
+- **Health Check (`GET /api/health`):** `200 OK`, `dbConnected: true`
+- **Desktop (`1440×900`):**
+  - `/` Overview: Side-by-Side Model Comparator visible, `Payment & Financing` tab visible, `0px` overflow, `0` broken images.
+  - `/dashboard`: Customer registration, SQL project save, reload persistence via `HttpOnly` cookie, `0` `sessionStorage` keys, `0` `localStorage` token leaks.
+  - `/studio`: Street View Explore & Build bay swap verified; all 6 canonical models individually verified (`distinctModelImgCount = 6`, unlocked rotation, `0` filler slides); **Blueprints CAD** (`interactive-cad-viewer`, `cad-tab-floorplan`) verified; **Hillside Site-Fit Checker** (`hillside-site-fit-checker`) verified; **Finish Customization** (`finish-ext-shou-sugi-ban`) live price update verified; **Financing Estimator** (`payment-financing-estimator`, JMD/USD toggle) verified; **Formal Quotation (`QT-...`)** live SQL submission confirmed; **Production Slot Reservation** live availability (`4` upcoming monthly windows) verified.
+  - `/cassettes`, `/journal`, `/track`, `/staff`, `/brief` fallback: All `0px` overflow, `0` broken images, `0` forbidden content hits.
+- **Tablet (`768×1024`):** `/`, `/studio`, `/cassettes`, `/dashboard` — `0px` overflow, `0` broken images.
+- **Mobile (`390×844`):** `/`, `/studio`, `/cassettes`, `/dashboard` — `0px` overflow, `0` broken images.
+- **Global Errors:** `consoleErrors: []`, `failedRequests: []`, `a11yIssues: []`, `forbiddenContentHits: []`.

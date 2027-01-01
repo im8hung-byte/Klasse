@@ -3,6 +3,13 @@
  * timber-cassette house system, DXF CAD export, and hillside site engineering.
  */
 
+import {
+  computeCustomizationPricing,
+  CustomizationSelection,
+  DEFAULT_CUSTOMIZATION,
+  sanitizeCustomizationForModel,
+} from './customizationCatalog';
+
 export type SpecSystemId = 'locked-timber' | 'jackshill-live';
 
 export type WallBayType = 'SO' | 'GL' | 'LV' | 'DR' | 'SV';
@@ -95,7 +102,7 @@ export interface BomLineItem {
   quantity: number;
   unitPriceJmd: number;
   subtotalJmd: number;
-  category: 'wall' | 'upper' | 'floor' | 'roof' | 'hardware' | 'allowance';
+  category: 'wall' | 'upper' | 'floor' | 'roof' | 'hardware' | 'customization' | 'allowance';
 }
 
 export interface HouseMetrics {
@@ -135,6 +142,7 @@ export interface HouseMetrics {
   };
   bomItems: BomLineItem[];
   cassettesAndHardwareSubtotalJmd: number;
+  customizationSubtotalJmd: number;
   allowancesSubtotalJmd: number;
   gctTaxJmd: number;
   grandTotalJmd: number;
@@ -545,6 +553,7 @@ export interface ConfigState {
   upperRow: boolean;
   roofOn: boolean;
   interiorLayout?: InteriorPartitionLayout;
+  customization?: CustomizationSelection;
   allowances: SiteAllowances;
 }
 
@@ -751,6 +760,7 @@ export function createInitialConfig(
     upperRow: preset.defaultUpperRow,
     roofOn: preset.defaultRoof,
     interiorLayout: 'open',
+    customization: { ...DEFAULT_CUSTOMIZATION, upgrades: [] },
     allowances: {
       includeFoundation: false,
       includeHaulage: false,
@@ -1154,6 +1164,22 @@ export function computeHouseMetrics(
     0,
   );
 
+  const customizationPricing = computeCustomizationPricing(
+    sanitizeCustomizationForModel(config.customization, config.presetId, footprintSqFt),
+    config.presetId,
+    { wallBayCount, roofCassetteCount, footprintSqFt },
+  );
+  const customizationSubtotalJmd = customizationPricing.subtotalJmd;
+  for (const cItem of customizationPricing.items) {
+    bomItems.push({
+      label: cItem.label,
+      quantity: cItem.quantity,
+      unitPriceJmd: cItem.unitPriceJmd,
+      subtotalJmd: cItem.subtotalJmd,
+      category: 'customization',
+    });
+  }
+
   let allowancesSubtotalJmd = 0;
   if (!isOnePiece && config.allowances.includeFoundation) {
     const rate = config.floorType === 'block-curb' ? 340 : 520;
@@ -1195,7 +1221,8 @@ export function computeHouseMetrics(
     });
   }
 
-  const preTaxTotal = cassettesAndHardwareSubtotalJmd + allowancesSubtotalJmd;
+  const preTaxTotal =
+    cassettesAndHardwareSubtotalJmd + customizationSubtotalJmd + allowancesSubtotalJmd;
   const gctTaxJmd = config.allowances.includeGctTax
     ? Math.round(preTaxTotal * taxRateFraction)
     : 0;
@@ -1279,6 +1306,7 @@ export function computeHouseMetrics(
     materialsSummary,
     bomItems,
     cassettesAndHardwareSubtotalJmd,
+    customizationSubtotalJmd,
     allowancesSubtotalJmd,
     gctTaxJmd,
     grandTotalJmd,

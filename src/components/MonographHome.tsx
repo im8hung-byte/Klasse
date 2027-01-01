@@ -38,6 +38,7 @@ interface MonographHomeProps {
   activeSpecSystem: SpecSystemId;
   siteSettings: SiteSettings;
   onOpenBuilder: (presetId?: PresetId) => void;
+  onRequestQuote?: (presetId: PresetId) => void;
   onOpenCatalogue: (code?: PieceCode) => void;
   onOpenLibrary: () => void;
   onOpenTrack: () => void;
@@ -68,6 +69,7 @@ export function MonographHome({
   activeSpecSystem,
   siteSettings,
   onOpenBuilder,
+  onRequestQuote,
   onOpenCatalogue,
   onOpenLibrary,
   onOpenTrack,
@@ -539,11 +541,12 @@ export function MonographHome({
         </div>
       </section>
 
-      {/* === 2.8 INTERACTIVE STRUCTURE MATRIX & PHASED TIMBER EQUITY SIMULATOR === */}
+      {/* === 2.8 INTERACTIVE STRUCTURE MATRIX, SIDE-BY-SIDE COMPARATOR, PHASED EQUITY & FINANCING === */}
       <PhasedGrowthComparator
         activeSpecSystem={activeSpecSystem}
         siteSettings={siteSettings}
         onOpenBuilder={(presetId) => onOpenBuilder(presetId)}
+        onRequestQuote={onRequestQuote}
       />
 
       {/* === 3. PROJECT & REPURPOSE ARCHIVE === */}

@@ -1,9 +1,11 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  CalendarClock,
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  FileCheck2,
   Loader2,
   MapPin,
   ShieldCheck,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   ConfigState,
+  HOUSE_PRESETS,
   HouseMetrics,
   PIECE_CATALOGUE,
   PieceCode,
@@ -26,15 +29,24 @@ import {
   computeBagLogistics,
   computeEnvelopePerformance,
 } from '../lib/architecturalAnalytics';
+import {
+  api,
+  CustomerUser,
+  ProductionSlotAvailability,
+  QuotationRecord,
+  ReservationRecord,
+} from '../lib/apiClient';
 
 export interface RequestDrawerProps {
   isOpen: boolean;
   mode: 'house' | 'cassettes';
+  initialActionTab?: 'quote' | 'reserve' | 'order';
   config: ConfigState;
   metrics: HouseMetrics;
   pieceBag: Record<PieceCode, number>;
   selectedParcel?: ParcelPreset;
   siteSettings: SiteSettings;
+  customerUser?: CustomerUser | null;
   onClose: () => void;
   onSubmitOrder: (payload: {
     clientName: string;
@@ -44,12 +56,13 @@ export interface RequestDrawerProps {
     notes: string;
     siteAttachments?: { fileName: string; dataUrl: string }[];
   }) => Promise<string>;
+  onCommercialRecordCreated?: () => void;
   onTrackOrder: (orderId: string, email: string) => void;
 }
 
 const ALLOWED_UPLOAD_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_ATTACHMENTS = 3;
-const MAX_RAW_FILE_BYTES = 8 * 1024 * 1024; // 8 MB pre-compression limit
+const MAX_RAW_FILE_BYTES = 8 * 1024 * 1024;
 
 async function compressSitePhoto(file: File): Promise<{ fileName: string; dataUrl: string }> {
   return new Promise((resolve, reject) => {
@@ -87,17 +100,23 @@ const BAG_CODES: PieceCode[] = ['SO', 'GL', 'DR', 'UP', 'FL', 'RF', 'LV', 'SV'];
 export function RequestDrawer({
   isOpen,
   mode,
+  initialActionTab = 'quote',
   config,
   metrics,
   pieceBag,
   selectedParcel,
   siteSettings,
+  customerUser,
   onClose,
   onSubmitOrder,
+  onCommercialRecordCreated,
   onTrackOrder,
 }: RequestDrawerProps) {
-  const [clientName, setClientName] = useState('');
-  const [email, setEmail] = useState('');
+  const [actionTab, setActionTab] = useState<'quote' | 'reserve' | 'order'>(
+    mode === 'cassettes' ? 'order' : initialActionTab,
+  );
+  const [clientName, setClientName] = useState(customerUser?.fullName ?? '');
+  const [email, setEmail] = useState(customerUser?.email ?? '');
   const [parish, setParish] = useState(
     selectedParcel?.parish || siteSettings.defaultRegion || siteSettings.regionsList[0] || 'St Andrew',
   );
@@ -108,11 +127,25 @@ export function RequestDrawer({
   const [attachments, setAttachments] = useState<{ fileName: string; dataUrl: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null);
+  const [createdQuote, setCreatedQuote] = useState<QuotationRecord | null>(null);
+  const [createdReservation, setCreatedReservation] = useState<ReservationRecord | null>(null);
+
+  const [slots, setSlots] = useState<ProductionSlotAvailability[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [selectedWindow, setSelectedWindow] = useState<string>('');
+  const [slotPolicy, setSlotPolicy] = useState<string>('');
+  const [slotDepositPct, setSlotDepositPct] = useState<number>(10);
 
   useEffect(() => {
     if (isOpen) {
       setError(null);
+      setActionTab(mode === 'cassettes' ? 'order' : initialActionTab);
+      if (customerUser) {
+        setClientName((prev) => prev || customerUser.fullName);
+        setEmail((prev) => prev || customerUser.email);
+      }
       if (selectedParcel) {
         if (siteSettings.regionsList.includes(selectedParcel.parish)) {
           setParish(selectedParcel.parish);
@@ -123,8 +156,35 @@ export function RequestDrawer({
       }
     } else {
       setSubmittedOrderId(null);
+      setCreatedQuote(null);
+      setCreatedReservation(null);
     }
-  }, [isOpen, selectedParcel, siteSettings.defaultRegion, siteSettings.regionsList]);
+  }, [isOpen, mode, initialActionTab, customerUser, selectedParcel, siteSettings.defaultRegion, siteSettings.regionsList]);
+
+  useEffect(() => {
+    if (!isOpen || mode !== 'house' || actionTab !== 'reserve') return;
+    let active = true;
+    setSlotsLoading(true);
+    api
+      .getReservationAvailability()
+      .then((res) => {
+        if (!active) return;
+        setSlots(res.slots);
+        setSlotPolicy(res.cancellationPolicy);
+        setSlotDepositPct(res.depositPct);
+        const firstOpen = res.slots.find((s) => s.eligible && s.remainingSlots > 0);
+        setSelectedWindow((prev) => prev || firstOpen?.windowId || '');
+      })
+      .catch(() => {
+        if (active) setError('Unable to load live production window availability.');
+      })
+      .finally(() => {
+        if (active) setSlotsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, mode, actionTab]);
 
   if (!isOpen) return null;
 
@@ -186,6 +246,8 @@ export function RequestDrawer({
   const summaryWeightLbs = isBag ? bagLogistics.totalWeightLbs : housePerf.totalWeightLbs;
   const summaryFlatbeds = isBag ? bagLogistics.flatbedLoads : housePerf.flatbedLoads;
   const summaryBolts = isBag ? bagLogistics.concealedM12Bolts : housePerf.concealedM12Bolts;
+  const activePreset = HOUSE_PRESETS[config.presetId];
+  const estimatedDepositJmd = Math.round((metrics.grandTotalJmd * slotDepositPct) / 100);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -198,24 +260,53 @@ export function RequestDrawer({
       setError('Add at least one cassette module before submitting a yard requisition.');
       return;
     }
+    if (!isBag && actionTab === 'reserve' && !selectedWindow) {
+      setError('Select an available production window before reserving a slot.');
+      return;
+    }
 
     setSubmitting(true);
     try {
-      const orderId = await onSubmitOrder({
-        clientName: clientName.trim(),
-        email: email.trim().toLowerCase(),
-        parish,
-        siteLocationDetail: siteLocationDetail.trim() || undefined,
-        notes: notes.trim(),
-        siteAttachments: attachments.length > 0 ? attachments : undefined,
-      });
-      setSubmittedOrderId(orderId);
-      setAttachments([]);
+      if (!isBag && actionTab === 'quote') {
+        const res = await api.createQuotation({
+          clientName: clientName.trim(),
+          email: email.trim().toLowerCase(),
+          parish,
+          currencyCode: siteSettings.currencyCode,
+          config,
+          notes: [siteLocationDetail.trim(), notes.trim()].filter(Boolean).join(' — '),
+        });
+        setCreatedQuote(res.quotation);
+        onCommercialRecordCreated?.();
+      } else if (!isBag && actionTab === 'reserve') {
+        const res = await api.createReservation({
+          clientName: clientName.trim(),
+          email: email.trim().toLowerCase(),
+          parish,
+          productionWindow: selectedWindow,
+          quotationId: createdQuote?.id ?? null,
+          config,
+          notes: [siteLocationDetail.trim(), notes.trim()].filter(Boolean).join(' — '),
+        });
+        setCreatedReservation(res.reservation);
+        onCommercialRecordCreated?.();
+      } else {
+        const orderId = await onSubmitOrder({
+          clientName: clientName.trim(),
+          email: email.trim().toLowerCase(),
+          parish,
+          siteLocationDetail: siteLocationDetail.trim() || undefined,
+          notes: notes.trim(),
+          siteAttachments: attachments.length > 0 ? attachments : undefined,
+        });
+        setSubmittedOrderId(orderId);
+        setAttachments([]);
+      }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to record requisition. Please try again.',
+          : 'Unable to record commercial request. Please try again.',
       );
     } finally {
       setSubmitting(false);
@@ -227,30 +318,163 @@ export function RequestDrawer({
       className="fixed inset-0 z-50 flex justify-end bg-[#131314]/45 backdrop-blur-sm p-2 sm:p-3"
       role="dialog"
       aria-modal="true"
-      aria-label="Yard Requisition Request"
+      aria-label="Commercial Quotation, Reservation & Requisition Drawer"
+      data-testid="request-drawer"
     >
       <div className="flex-1" onClick={onClose} aria-hidden="true" />
       <aside className="relative w-full max-w-lg bg-white h-full overflow-y-auto rounded-[28px] shadow-[0_24px_80px_rgba(19,19,20,0.22)] border border-[#E3E5E2] flex flex-col">
         {/* Header */}
-        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md border-b border-[#E3E5E2] px-6 py-5 flex items-center justify-between">
-          <div>
+        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md border-b border-[#E3E5E2] px-6 py-4 space-y-3">
+          <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-semibold text-[#131314] tracking-tight">
-              {isBag ? 'Cassette Yard Requisition' : 'Architectural House Requisition'}
+              {isBag
+                ? 'Cassette Yard Requisition'
+                : actionTab === 'quote'
+                  ? 'Formal Architectural Quotation'
+                  : actionTab === 'reserve'
+                    ? 'Reserve Mill Production Slot'
+                    : 'Direct Build Requisition'}
             </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-full bg-[#EFF1EE] hover:bg-[#E3E5E2] flex items-center justify-center text-[#131314] transition-colors cursor-pointer"
+              aria-label="Close commercial drawer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-[#EFF1EE] hover:bg-[#E3E5E2] flex items-center justify-center text-[#131314] transition-colors cursor-pointer"
-            aria-label="Close requisition drawer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          {!isBag && !submittedOrderId && !createdReservation && (
+            <div className="grid grid-cols-3 p-1 rounded-full bg-[#EFF1EE] border border-[#E3E5E2]" role="tablist">
+              {(
+                [
+                  ['quote', 'Formal Quote'],
+                  ['reserve', 'Reserve Slot'],
+                  ['order', 'Direct Order'],
+                ] as const
+              ).map(([tabId, label]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  role="tab"
+                  data-testid={`drawer-tab-${tabId}`}
+                  aria-selected={actionTab === tabId}
+                  onClick={() => {
+                    setActionTab(tabId);
+                    setError(null);
+                    if (tabId !== 'quote') setCreatedQuote(null);
+                  }}
+                  className={`py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    actionTab === tabId
+                      ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                      : 'text-[#5F6368] hover:text-[#131314]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Body */}
         <div className="p-6 flex-1 space-y-6">
-          {submittedOrderId ? (
+          {createdReservation ? (
+            <div
+              data-testid="reservation-confirmation"
+              className="bg-[#F7F8F7] border border-[#E3E5E2] rounded-[28px] p-7 text-center space-y-4"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#E7F4EC] text-[#1F6E43] flex items-center justify-center mx-auto">
+                <CalendarClock className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#1F6E43] font-semibold">
+                  Production Slot Reserved · {createdReservation.productionWindow}
+                </p>
+                <h3 className="font-display text-2xl font-semibold text-[#131314]">
+                  {createdReservation.id}
+                </h3>
+                <p className="text-xs text-[#5F6368] leading-relaxed">
+                  {createdReservation.modelName} ({createdReservation.cassetteCount} cassettes) is held in our SQL production schedule. Required {createdReservation.depositPct}% milestone deposit:{' '}
+                  <strong className="text-[#131314]">
+                    {formatMoney(createdReservation.depositJmd, siteSettings)}
+                  </strong>.
+                </p>
+                <p className="text-[11px] text-[#5F6368] pt-1">{createdReservation.cancellationPolicy}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full bg-[#131314] hover:bg-[#282A2C] text-[#F2F3F1] rounded-full px-6 py-3 text-sm font-medium cursor-pointer"
+              >
+                Return to Studio
+              </button>
+            </div>
+          ) : createdQuote && actionTab === 'quote' ? (
+            <div
+              data-testid="quotation-confirmation"
+              className="bg-[#F7F8F7] border border-[#E3E5E2] rounded-[28px] p-6 space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#E7F4EC] text-[#1F6E43] flex items-center justify-center shrink-0">
+                  <FileCheck2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#1F6E43] font-semibold">
+                    Persisted Formal Quotation · Valid Until {createdQuote.validUntil}
+                  </p>
+                  <h3 className="font-display text-xl font-semibold text-[#131314]">
+                    {createdQuote.id} — {createdQuote.modelName}
+                  </h3>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-white border border-[#E3E5E2] p-4 space-y-2 text-xs">
+                <div className="flex justify-between font-mono">
+                  <span className="text-[#5F6368]">Cassettes</span>
+                  <span className="font-semibold text-[#131314]">{createdQuote.cassetteCount} pcs</span>
+                </div>
+                <div className="flex justify-between font-mono">
+                  <span className="text-[#5F6368]">Authoritative Total</span>
+                  <span className="font-semibold text-[#131314] tabular-nums">
+                    {formatMoney(createdQuote.grandTotalJmd, siteSettings)}
+                  </span>
+                </div>
+                <div className="pt-2 border-t border-[#EFF1EE] space-y-1">
+                  <p className="font-mono text-[10px] text-[#5F6368] uppercase">Payment Milestones</p>
+                  {createdQuote.milestones.map((m) => (
+                    <div key={m.id} className="flex justify-between text-[11px]">
+                      <span className="text-[#5F6368]">{m.label} ({m.percentage}%)</span>
+                      <span className="font-mono font-medium text-[#131314] tabular-nums">
+                        {formatMoney(m.amountJmd, siteSettings)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-[#5F6368] leading-relaxed">{createdQuote.termsText}</p>
+
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActionTab('reserve')}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#8F5B30] hover:bg-[#7A4D27] text-white rounded-full px-5 py-3 text-xs font-semibold cursor-pointer"
+                >
+                  Reserve Slot with {createdQuote.id}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="bg-white border border-[#E3E5E2] hover:border-[#131314] text-[#131314] rounded-full px-5 py-3 text-xs font-medium cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          ) : submittedOrderId ? (
             <div className="bg-[#F7F8F7] border border-[#E3E5E2] rounded-[28px] p-7 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-[#E7F4EC] text-[#1F6E43] flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-6 h-6" />
@@ -263,9 +487,7 @@ export function RequestDrawer({
                   Requisition {submittedOrderId}
                 </h3>
                 <p className="text-sm text-[#5F6368] leading-relaxed">
-                  Your cut-list and cassette reservation have been saved to our SQL
-                  production ledger. Our mill engineering desk will verify site access
-                  and timber allocation before issuing an invoice.
+                  Your cut-list and cassette allocation have been saved to our SQL production ledger. Our mill engineering desk will verify site access before issuing an invoice.
                 </p>
               </div>
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
@@ -295,8 +517,8 @@ export function RequestDrawer({
                     {isBag
                       ? `${totalPieces} Modular Cassette${totalPieces === 1 ? '' : 's'}`
                       : config.presetId === 'one-piece'
-                        ? 'ONE PIECE · 1 Standalone Cassette (3.5" D)'
-                        : `${config.presetId.toUpperCase()} · ${metrics.baysX}×${metrics.baysZ} Bays`}
+                        ? `${activePreset.name} · 1 Standalone Cassette`
+                        : `${activePreset.name} · ${metrics.baysX}×${metrics.baysZ} Bays`}
                   </span>
                   <span className="font-mono text-[11px] text-[#5F6368]">
                     {config.specSystem === 'locked-timber'
@@ -351,7 +573,7 @@ export function RequestDrawer({
                       ))
                     )
                   ) : (
-                    metrics.bomItems.slice(0, 8).map((item) => (
+                    metrics.bomItems.slice(0, 10).map((item) => (
                       <div
                         key={item.label}
                         className="py-1.5 flex items-center justify-between gap-2"
@@ -369,13 +591,64 @@ export function RequestDrawer({
 
                 <div className="pt-3 border-t border-[#E3E5E2] flex items-baseline justify-between">
                   <span className="text-xs font-medium text-[#5F6368]">
-                    Estimated Mill Subtotal ({siteSettings.currencyCode})
+                    Estimated Total ({siteSettings.currencyCode})
                   </span>
                   <span className="font-mono text-lg font-semibold text-[#131314] tabular-nums">
                     {formatMoney(totalAmount, siteSettings)}
                   </span>
                 </div>
               </div>
+
+              {/* Live Production Window Picker (Reserve Tab) */}
+              {!isBag && actionTab === 'reserve' && (
+                <div className="space-y-2.5" data-testid="reservation-window-picker">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#131314]">
+                      Select Available Production Window
+                    </span>
+                    <span className="font-mono text-[10px] text-[#8F5B30]">
+                      Deposit: {slotDepositPct}% ({formatMoney(estimatedDepositJmd, siteSettings)})
+                    </span>
+                  </div>
+                  {slotsLoading ? (
+                    <div className="rounded-2xl bg-[#F7F8F7] border border-[#E3E5E2] p-4 text-xs text-[#5F6368] flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Checking live Kingston Mill capacity...
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {slots.map((slot) => {
+                        const open = slot.eligible && slot.remainingSlots > 0;
+                        const active = selectedWindow === slot.windowId;
+                        return (
+                          <button
+                            key={slot.windowId}
+                            type="button"
+                            disabled={!open}
+                            data-testid={`slot-option-${slot.windowId}`}
+                            onClick={() => setSelectedWindow(slot.windowId)}
+                            className={`rounded-2xl p-3 text-left border transition-colors ${
+                              !open
+                                ? 'bg-[#F7F8F7] border-[#E3E5E2] opacity-50 cursor-not-allowed'
+                                : active
+                                  ? 'bg-[#131314] text-[#F2F3F1] border-[#131314] cursor-pointer'
+                                  : 'bg-white border-[#E3E5E2] hover:border-[#131314] cursor-pointer'
+                            }`}
+                          >
+                            <p className="text-xs font-semibold">{slot.label}</p>
+                            <p className={`font-mono text-[10px] mt-0.5 tabular-nums ${active ? 'text-[#D9A77A]' : 'text-[#5F6368]'}`}>
+                              {open ? `${slot.remainingSlots} of ${slot.totalCapacity} open` : 'Waitlist / Full'}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {slotPolicy && (
+                    <p className="text-[11px] text-[#5F6368] leading-relaxed">{slotPolicy}</p>
+                  )}
+                </div>
+              )}
 
               {/* Client Details Form */}
               <form onSubmit={handleSubmit} className="space-y-4">
@@ -386,6 +659,7 @@ export function RequestDrawer({
                   <input
                     type="text"
                     required
+                    data-testid="drawer-client-name"
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
                     placeholder="e.g. Marcus Campbell"
@@ -395,11 +669,12 @@ export function RequestDrawer({
 
                 <div>
                   <label className="block text-xs font-medium text-[#131314] mb-1.5">
-                    Email for Order Tracking &amp; Mill Schedule
+                    Email for Documentation &amp; Tracking
                   </label>
                   <input
                     type="email"
                     required
+                    data-testid="drawer-client-email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@domain.com"
@@ -448,63 +723,64 @@ export function RequestDrawer({
                     rows={3}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Share track width, slope orientation, slab readiness, or desired timber oil finish..."
+                    placeholder="Share track width, slope orientation, slab readiness, or finish notes..."
                     className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F8F7] border border-[#E3E5E2] text-sm text-[#131314] focus:outline-none focus:bg-white focus:border-[#131314] transition-colors resize-none"
                   />
                 </div>
 
-                {/* Validated Site & Access Photo Upload (up to 3 JPG/PNG/WebP) */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-medium text-[#131314]">
-                      Site &amp; Track Photos (Optional · up to 3)
-                    </label>
-                    <span className="font-mono text-[10px] text-[#5F6368]">
-                      {attachments.length}/{MAX_ATTACHMENTS} · JPG/PNG/WebP
-                    </span>
-                  </div>
-
-                  {attachments.length < MAX_ATTACHMENTS && (
-                    <label className="flex items-center justify-center gap-2 w-full px-4 py-3.5 rounded-2xl border border-dashed border-[#C7CBC6] bg-[#F7F8F7] hover:bg-[#EFF1EE] text-xs text-[#5F6368] hover:text-[#131314] transition-colors cursor-pointer">
-                      <Camera className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
-                      <span>Upload clearing, slope, or track access photo</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        multiple
-                        onChange={handleFileSelection}
-                        className="sr-only"
-                      />
-                    </label>
-                  )}
-
-                  {attachments.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2">
-                      {attachments.map((att, idx) => (
-                        <div
-                          key={`${att.fileName}-${idx}`}
-                          className="relative rounded-2xl overflow-hidden border border-[#E3E5E2] bg-[#EFF1EE]"
-                        >
-                          <img
-                            src={att.dataUrl}
-                            alt={att.fileName}
-                            className="w-full h-20 object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAttachments((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            aria-label={`Remove ${att.fileName}`}
-                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#131314]/80 text-[#F2F3F1] flex items-center justify-center hover:bg-[#131314] cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
+                {(isBag || actionTab === 'order') && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-medium text-[#131314]">
+                        Site &amp; Track Photos (Optional · up to 3)
+                      </label>
+                      <span className="font-mono text-[10px] text-[#5F6368]">
+                        {attachments.length}/{MAX_ATTACHMENTS} · JPG/PNG/WebP
+                      </span>
                     </div>
-                  )}
-                </div>
+
+                    {attachments.length < MAX_ATTACHMENTS && (
+                      <label className="flex items-center justify-center gap-2 w-full px-4 py-3.5 rounded-2xl border border-dashed border-[#C7CBC6] bg-[#F7F8F7] hover:bg-[#EFF1EE] text-xs text-[#5F6368] hover:text-[#131314] transition-colors cursor-pointer">
+                        <Camera className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                        <span>Upload clearing, slope, or track access photo</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          multiple
+                          onChange={handleFileSelection}
+                          className="sr-only"
+                        />
+                      </label>
+                    )}
+
+                    {attachments.length > 0 && (
+                      <div className="grid grid-cols-3 gap-2">
+                        {attachments.map((att, idx) => (
+                          <div
+                            key={`${att.fileName}-${idx}`}
+                            className="relative rounded-2xl overflow-hidden border border-[#E3E5E2] bg-[#EFF1EE]"
+                          >
+                            <img
+                              src={att.dataUrl}
+                              alt={att.fileName}
+                              className="w-full h-20 object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={`Remove ${att.fileName}`}
+                              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#131314]/80 text-[#F2F3F1] flex items-center justify-center hover:bg-[#131314] cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {error && (
                   <div className="rounded-2xl bg-[#FCECEC] border border-[#F3C8C5] px-4 py-3 text-xs text-[#B3261E]">
@@ -515,20 +791,30 @@ export function RequestDrawer({
                 <div className="flex items-start gap-2.5 text-[11px] text-[#5F6368] leading-relaxed bg-[#F7F8F7] border border-[#E3E5E2] rounded-2xl p-3.5">
                   <ShieldCheck className="w-4 h-4 text-[#1F6E43] shrink-0 mt-0.5" />
                   <span>
-                    Request-only submission. Site excavation, track haulage, and{' '}
-                    {siteSettings.taxLabel} are confirmed after mill engineering review.
+                    Zero card checkout. All pricing is server-validated from the authoritative {siteSettings.millName} schedule and recorded directly in SQL.
                   </span>
                 </div>
 
                 <button
                   type="submit"
+                  data-testid="drawer-submit-btn"
                   disabled={submitting || (isBag && bagLines.length === 0)}
                   className="w-full inline-flex items-center justify-center gap-2 bg-[#131314] hover:bg-[#282A2C] disabled:opacity-50 text-[#F2F3F1] rounded-full px-6 py-3.5 text-sm font-medium transition-colors cursor-pointer"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Recording in Mill Ledger...
+                      Processing...
+                    </>
+                  ) : !isBag && actionTab === 'quote' ? (
+                    <>
+                      <FileCheck2 className="w-4 h-4" />
+                      Generate Formal Quotation (QT)
+                    </>
+                  ) : !isBag && actionTab === 'reserve' ? (
+                    <>
+                      <CalendarClock className="w-4 h-4" />
+                      Confirm Production Slot Reservation
                     </>
                   ) : (
                     <>

@@ -19,6 +19,11 @@ import {
 import { logger, requestTelemetryMiddleware } from './server/logger.ts';
 import { createProjectsRouter } from './server/routes/projectsRouter.ts';
 import { createAdminOpsRouter } from './server/routes/adminOpsRouter.ts';
+import { createCommercialRouter } from './server/routes/commercialRouter.ts';
+import {
+  CustomizationSelection,
+  sanitizeCustomizationForModel,
+} from './src/lib/customizationCatalog.ts';
 import {
   generateSessionToken,
   hashPassword,
@@ -501,6 +506,19 @@ export async function createApp(customSqlitePath?: string) {
         includeGctTax: Boolean(rawAllow.includeGctTax ?? false),
       },
     };
+
+    const approxSqFt =
+      presetId === 'one-piece'
+        ? 0
+        : Math.round(
+            ((normalizedConfig.walls.front.length * 50) / 12) *
+              ((Math.max(1, normalizedConfig.walls.right.length) * 50) / 12),
+          );
+    normalizedConfig.customization = sanitizeCustomizationForModel(
+      (rawCfg.customization ?? undefined) as Partial<CustomizationSelection> | undefined,
+      presetId,
+      approxSqFt,
+    );
 
     if (normalizedConfig.walls.front.length < 1) {
       return { error: 'At least one front bay is required.' };
@@ -1398,6 +1416,18 @@ export async function createApp(customSqlitePath?: string) {
     createProjectsRouter({
       db,
       requireCustomer,
+      normalizeHouseConfigPayload,
+      makeOpaqueId,
+      getClientIp,
+    }),
+  );
+
+  app.use(
+    createCommercialRouter({
+      db,
+      requireCustomer,
+      getOptionalCustomer: (req) => resolveSession(req, 'customer'),
+      requireStaff,
       normalizeHouseConfigPayload,
       makeOpaqueId,
       getClientIp,

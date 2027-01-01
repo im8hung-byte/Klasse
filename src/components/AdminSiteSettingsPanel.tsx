@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, RotateCcw, Save, Sliders } from 'lucide-react';
 import { PIECE_CATALOGUE, PieceCode } from '../lib/cassetteMath';
+import { DEFAULT_PAYMENT_MILESTONES, normalizeMilestonesTo100 } from '../lib/financingEngine';
 import { DEFAULT_SITE_SETTINGS, SiteSettings } from '../lib/siteSettings';
 
 interface AdminSiteSettingsPanelProps {
@@ -57,8 +58,14 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
         .split(',')
         .map((r) => r.trim())
         .filter(Boolean);
+      const normalizedMilestones = normalizeMilestonesTo100(
+        draft.paymentMilestones && draft.paymentMilestones.length > 0
+          ? draft.paymentMilestones
+          : DEFAULT_PAYMENT_MILESTONES,
+      );
       await onSave({
         ...draft,
+        paymentMilestones: normalizedMilestones,
         regionsList: regionsList.length > 0 ? regionsList : draft.regionsList,
       });
       setSavedNotice('Site branding, currency, and unit pricing saved to SQL and live on storefront.');
@@ -352,6 +359,74 @@ export function AdminSiteSettingsPanel({ settings, onSave }: AdminSiteSettingsPa
                 onChange={(e) => setRegionsInput(e.target.value)}
                 className={INPUT_CLASS}
               />
+            </div>
+
+            <div className="pt-3 border-t border-[#E3E5E2] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-[#8F5B30]">
+                  Commercial USD Rate &amp; Payment Milestones
+                </span>
+                <span className="font-mono text-[10px] text-[#5F6368]">
+                  Sum:{' '}
+                  {(draft.paymentMilestones ?? DEFAULT_PAYMENT_MILESTONES).reduce(
+                    (s, m) => s + Number(m.percentage || 0),
+                    0,
+                  )}
+                  % (auto-reconciled to 100% on save)
+                </span>
+              </div>
+              <div>
+                <label htmlFor="cfg-usd-rate" className="block font-mono text-[11px] text-[#5F6368] mb-1.5">
+                  Optional Commercial USD Rate Override (JMD per 1 USD — leave blank for live FX)
+                </label>
+                <input
+                  id="cfg-usd-rate"
+                  type="number"
+                  min={100}
+                  max={300}
+                  step="0.25"
+                  value={draft.commercialUsdRate ?? ''}
+                  placeholder="Blank = live market FX"
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    setDraft((p) => ({
+                      ...p,
+                      commercialUsdRate: raw === '' ? null : Number(raw),
+                    }));
+                  }}
+                  className={`${INPUT_CLASS} font-mono tabular-nums`}
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(draft.paymentMilestones ?? DEFAULT_PAYMENT_MILESTONES).map((stage, idx) => (
+                  <div key={stage.id} className="rounded-2xl bg-[#F7F8F7] border border-[#E3E5E2] p-3 space-y-1.5">
+                    <label
+                      htmlFor={`cfg-ms-${stage.id}`}
+                      className="block font-mono text-[10px] text-[#5F6368] truncate"
+                    >
+                      {idx + 1}. {stage.label} (%)
+                    </label>
+                    <input
+                      id={`cfg-ms-${stage.id}`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={stage.percentage}
+                      onChange={(e) => {
+                        const pct = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
+                        const base = draft.paymentMilestones ?? DEFAULT_PAYMENT_MILESTONES;
+                        setDraft((p) => ({
+                          ...p,
+                          paymentMilestones: base.map((item, i) =>
+                            i === idx ? { ...item, percentage: pct } : item,
+                          ),
+                        }));
+                      }}
+                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white border border-[#E3E5E2] font-mono tabular-nums text-[#131314]"
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>

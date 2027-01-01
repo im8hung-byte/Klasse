@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Activity,
+  CalendarCheck,
   CheckCircle2,
   ClipboardList,
   Database,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Send,
   Shield,
+  ShieldCheck,
   Sliders,
   Trash2,
   TrendingDown,
@@ -35,6 +37,9 @@ import {
   AuditLogEntry,
   DatabaseBackupSnapshot,
   FactoryApiPayload,
+  MillQcRecord,
+  QuotationRecord,
+  ReservationRecord,
   StaffRole,
   StaffUser,
   SystemHealthDetails,
@@ -49,6 +54,7 @@ export type StaffSectionTab =
   | 'twin'
   | 'ops'
   | 'requisitions'
+  | 'commercial'
   | 'materials'
   | 'team'
   | 'settings'
@@ -98,6 +104,22 @@ interface FactoryWorkspaceProps {
   onFetchSystemHealth?: () => Promise<SystemHealthDetails>;
   onDownloadBackup?: () => Promise<DatabaseBackupSnapshot>;
   onRestoreBackup?: (backup: DatabaseBackupSnapshot) => Promise<{ restoredCounts: Record<string, number> }>;
+  onFetchStaffQuotations?: () => Promise<QuotationRecord[]>;
+  onUpdateStaffQuotation?: (
+    id: string,
+    patch: { status?: string; staffNotes?: string },
+  ) => Promise<QuotationRecord>;
+  onFetchStaffReservations?: () => Promise<ReservationRecord[]>;
+  onUpdateStaffReservation?: (id: string, status: string) => Promise<ReservationRecord>;
+  onFetchStaffQcRecords?: (orderId?: string) => Promise<MillQcRecord[]>;
+  onCreateStaffQcRecord?: (payload: {
+    orderId: string;
+    batchId?: string;
+    checkpoint: string;
+    measuredValue?: string;
+    status: string;
+    notes?: string;
+  }) => Promise<MillQcRecord>;
 }
 
 const ORDER_STAGES = [
@@ -137,6 +159,12 @@ export function FactoryWorkspace({
   onFetchSystemHealth,
   onDownloadBackup,
   onRestoreBackup,
+  onFetchStaffQuotations,
+  onUpdateStaffQuotation,
+  onFetchStaffReservations,
+  onUpdateStaffReservation,
+  onFetchStaffQcRecords,
+  onCreateStaffQcRecord,
 }: FactoryWorkspaceProps) {
   const [selectedBay, setSelectedBay] = useState<FactoryBayId | 'all'>('all');
   const [shiftFilter, setShiftFilter] = useState<'All' | 'Shift A' | 'Shift B'>('All');
@@ -146,6 +174,16 @@ export function FactoryWorkspace({
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [systemHealth, setSystemHealth] = useState<SystemHealthDetails | null>(null);
   const [systemLoading, setSystemLoading] = useState(false);
+
+  const [staffQuotations, setStaffQuotations] = useState<QuotationRecord[]>([]);
+  const [staffReservations, setStaffReservations] = useState<ReservationRecord[]>([]);
+  const [qcRecords, setQcRecords] = useState<MillQcRecord[]>([]);
+  const [commercialLoading, setCommercialLoading] = useState(false);
+  const [qcOrderId, setQcOrderId] = useState<string>(factoryState.orders[0]?.id ?? '');
+  const [qcCheckpoint, setQcCheckpoint] = useState('CNC Dado Groove Tolerance');
+  const [qcMeasured, setQcMeasured] = useState('0.502 in (±0.015)');
+  const [qcStatus, setQcStatus] = useState<'Pass' | 'Rework' | 'Hold'>('Pass');
+  const [qcNotes, setQcNotes] = useState('');
 
   const [showNewWo, setShowNewWo] = useState(false);
   const [woTitle, setWoTitle] = useState('');
@@ -182,9 +220,30 @@ export function FactoryWorkspace({
     }
   };
 
+  const refreshCommercialPanel = async () => {
+    setCommercialLoading(true);
+    setActionError(null);
+    try {
+      const [quotes, reservations, qcs] = await Promise.all([
+        onFetchStaffQuotations ? onFetchStaffQuotations() : Promise.resolve([]),
+        onFetchStaffReservations ? onFetchStaffReservations() : Promise.resolve([]),
+        onFetchStaffQcRecords ? onFetchStaffQcRecords() : Promise.resolve([]),
+      ]);
+      setStaffQuotations(quotes);
+      setStaffReservations(reservations);
+      setQcRecords(qcs);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to load commercial desk records.');
+    } finally {
+      setCommercialLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (activeSection === 'system' && currentUser.role === 'admin') {
       void refreshSystemPanel();
+    } else if (activeSection === 'commercial') {
+      void refreshCommercialPanel();
     }
   }, [activeSection, currentUser.role]);
 
@@ -378,6 +437,21 @@ export function FactoryWorkspace({
           >
             <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
             Requisitions ({factoryState.orders.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-testid="staff-tab-commercial"
+            aria-selected={activeSection === 'commercial'}
+            onClick={() => onChangeSection('commercial')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+              activeSection === 'commercial'
+                ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                : 'text-[#5F6368] hover:text-[#131314]'
+            }`}
+          >
+            <CalendarCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            Quotes, Slots &amp; QC
           </button>
           <button
             type="button"
@@ -1257,6 +1331,355 @@ export function FactoryWorkspace({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* === TAB 3B: COMMERCIAL QUOTATIONS, SLOT RESERVATIONS & MILL QC === */}
+      {activeSection === 'commercial' && (
+        <div className="space-y-6" data-testid="staff-commercial-panel">
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8F5B30]">
+                SQL Commercial Ledger &amp; Bay Quality Sign-Off
+              </p>
+              <h2 className="font-display text-2xl font-semibold text-[#131314] mt-0.5">
+                Formal Quotations, Production Slots &amp; Mill QC
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshCommercialPanel()}
+              disabled={commercialLoading}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${commercialLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Refresh Desk
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Formal Quotations Desk */}
+            <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E3E5E2] pb-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                  <h3 className="font-display text-lg font-semibold text-[#131314]">
+                    Formal Quotations ({staffQuotations.length})
+                  </h3>
+                </div>
+                <span className="font-mono text-[10px] text-[#5F6368]">QT-YYYYMMDD</span>
+              </div>
+              {staffQuotations.length === 0 ? (
+                <p className="text-xs text-[#5F6368]">
+                  No formal quotations logged yet. Customer quotes submitted from Reality Studio or
+                  the Model Comparator appear here immediately.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#EFF1EE] max-h-[380px] overflow-y-auto">
+                  {staffQuotations.map((q) => (
+                    <div key={q.id} className="py-3.5 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                        <span className="font-semibold text-[#131314]">
+                          {q.id} · {q.clientName}
+                        </span>
+                        <span className="text-[#1F6E43] font-semibold">{q.status}</span>
+                      </div>
+                      <p className="text-[#131314] font-medium">{q.modelName}</p>
+                      <p className="font-mono text-[11px] text-[#5F6368] tabular-nums">
+                        {q.email} · {q.parish} · {q.cassetteCount} pcs ·{' '}
+                        <strong className="text-[#131314]">{formatMoney(q.grandTotalJmd, siteSettings)}</strong>
+                      </p>
+                      {onUpdateStaffQuotation && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void runSafe(async () => {
+                                const updated = await onUpdateStaffQuotation(q.id, {
+                                  status: 'Approved & Issued',
+                                });
+                                setStaffQuotations((prev) =>
+                                  prev.map((item) => (item.id === q.id ? updated : item)),
+                                );
+                              }, `Approved formal quotation ${q.id}.`)
+                            }
+                            className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] cursor-pointer"
+                          >
+                            Approve &amp; Issue
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void runSafe(async () => {
+                                const updated = await onUpdateStaffQuotation(q.id, {
+                                  status: 'Converted to Order',
+                                });
+                                setStaffQuotations((prev) =>
+                                  prev.map((item) => (item.id === q.id ? updated : item)),
+                                );
+                              }, `Marked quotation ${q.id} converted.`)
+                            }
+                            className="px-3 py-1.5 rounded-full text-[11px] font-medium bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] cursor-pointer"
+                          >
+                            Mark Converted
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Production Slot Reservations Desk */}
+            <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E3E5E2] pb-3">
+                <div className="flex items-center gap-2">
+                  <CalendarCheck className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                  <h3 className="font-display text-lg font-semibold text-[#131314]">
+                    Production Slot Reservations ({staffReservations.length})
+                  </h3>
+                </div>
+                <span className="font-mono text-[10px] text-[#5F6368]">Capacity Guarded</span>
+              </div>
+              {staffReservations.length === 0 ? (
+                <p className="text-xs text-[#5F6368]">
+                  No mill slot reservations logged yet. Customers can reserve available monthly
+                  production windows directly from Reality Studio.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#EFF1EE] max-h-[380px] overflow-y-auto">
+                  {staffReservations.map((r) => (
+                    <div key={r.id} className="py-3.5 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                        <span className="font-semibold text-[#131314]">
+                          {r.id} · {r.productionWindow}
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            r.status === 'Cancelled'
+                              ? 'text-[#B3261E]'
+                              : r.status === 'Confirmed'
+                                ? 'text-[#1F6E43]'
+                                : 'text-[#8F5B30]'
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </div>
+                      <p className="text-[#131314] font-medium">
+                        {r.clientName} — {r.modelName} ({r.cassetteCount} pcs)
+                      </p>
+                      <p className="font-mono text-[11px] text-[#5F6368] tabular-nums">
+                        Deposit ({r.depositPct}%): {formatMoney(r.depositJmd, siteSettings)} · Total{' '}
+                        {formatMoney(r.grandTotalJmd, siteSettings)}
+                      </p>
+                      {onUpdateStaffReservation && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={r.status === 'Confirmed'}
+                            onClick={() =>
+                              void runSafe(async () => {
+                                const updated = await onUpdateStaffReservation(r.id, 'Confirmed');
+                                setStaffReservations((prev) =>
+                                  prev.map((item) => (item.id === r.id ? updated : item)),
+                                );
+                              }, `Confirmed deposit for slot reservation ${r.id}.`)
+                            }
+                            className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] disabled:opacity-40 cursor-pointer"
+                          >
+                            Confirm Deposit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={r.status === 'Cancelled'}
+                            onClick={() =>
+                              void runSafe(async () => {
+                                const updated = await onUpdateStaffReservation(r.id, 'Cancelled');
+                                setStaffReservations((prev) =>
+                                  prev.map((item) => (item.id === r.id ? updated : item)),
+                                );
+                              }, `Cancelled reservation ${r.id} and released mill slot capacity.`)
+                            }
+                            className="px-3 py-1.5 rounded-full text-[11px] font-medium border border-[#F3C8C5] text-[#B3261E] hover:bg-[#FCECEC] disabled:opacity-40 cursor-pointer"
+                          >
+                            Cancel &amp; Release Slot
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Mill Quality-Control Checkpoints Log */}
+          <div className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E5E2] pb-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#1F6E43]" aria-hidden="true" />
+                <h3 className="font-display text-xl font-semibold text-[#131314]">
+                  Mill Quality-Control Checkpoints ({qcRecords.length})
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-[#5F6368]">
+                Visible on customer Track Order dossier
+              </span>
+            </div>
+
+            {onCreateStaffQcRecord && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const targetOrder = qcOrderId || factoryState.orders[0]?.id;
+                  if (!targetOrder || !qcCheckpoint.trim()) return;
+                  void runSafe(async () => {
+                    const created = await onCreateStaffQcRecord({
+                      orderId: targetOrder,
+                      checkpoint: qcCheckpoint.trim(),
+                      measuredValue: qcMeasured.trim() || undefined,
+                      status: qcStatus,
+                      notes: qcNotes.trim() || undefined,
+                    });
+                    setQcRecords((prev) => [created, ...prev]);
+                    setQcNotes('');
+                  }, `Recorded QC checkpoint (${qcStatus}) for order ${targetOrder}.`);
+                }}
+                className="bg-[#F7F8F7] border border-[#E3E5E2] rounded-[22px] p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+              >
+                <div className="md:col-span-2">
+                  <label htmlFor="qc-order-id" className="block font-mono text-[10px] text-[#5F6368] mb-1">
+                    Order Ref
+                  </label>
+                  <select
+                    id="qc-order-id"
+                    value={qcOrderId || factoryState.orders[0]?.id || ''}
+                    onChange={(e) => setQcOrderId(e.target.value)}
+                    className={FIELD_CLASS}
+                  >
+                    {factoryState.orders.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.id} · {o.clientName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-3">
+                  <label htmlFor="qc-checkpoint" className="block font-mono text-[10px] text-[#5F6368] mb-1">
+                    Inspection Checkpoint
+                  </label>
+                  <input
+                    id="qc-checkpoint"
+                    type="text"
+                    required
+                    value={qcCheckpoint}
+                    onChange={(e) => setQcCheckpoint(e.target.value)}
+                    placeholder="e.g. M12 Edge-Bolt Dry Fit"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="qc-measured" className="block font-mono text-[10px] text-[#5F6368] mb-1">
+                    Measured Value
+                  </label>
+                  <input
+                    id="qc-measured"
+                    type="text"
+                    value={qcMeasured}
+                    onChange={(e) => setQcMeasured(e.target.value)}
+                    placeholder="0.502 in"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+                <div className="md:col-span-1">
+                  <label htmlFor="qc-status" className="block font-mono text-[10px] text-[#5F6368] mb-1">
+                    Result
+                  </label>
+                  <select
+                    id="qc-status"
+                    value={qcStatus}
+                    onChange={(e) => setQcStatus(e.target.value as 'Pass' | 'Rework' | 'Hold')}
+                    className={FIELD_CLASS}
+                  >
+                    <option value="Pass">Pass</option>
+                    <option value="Rework">Rework</option>
+                    <option value="Hold">Hold</option>
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="qc-notes" className="block font-mono text-[10px] text-[#5F6368] mb-1">
+                    Inspector Notes
+                  </label>
+                  <input
+                    id="qc-notes"
+                    type="text"
+                    value={qcNotes}
+                    onChange={(e) => setQcNotes(e.target.value)}
+                    placeholder="Optional tolerance notes"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <button
+                    type="submit"
+                    className="w-full py-2 px-4 rounded-full bg-[#131314] text-[#F2F3F1] text-xs font-semibold hover:bg-[#282A2C] cursor-pointer"
+                  >
+                    Log QC Sign-Off
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#EFF1EE] border-b border-[#E3E5E2] font-mono text-[10px] uppercase tracking-wider text-[#5F6368]">
+                    <th className="py-2.5 px-3">Order</th>
+                    <th className="py-2.5 px-3">Checkpoint</th>
+                    <th className="py-2.5 px-3">Measured</th>
+                    <th className="py-2.5 px-3">Result</th>
+                    <th className="py-2.5 px-3">Inspector</th>
+                    <th className="py-2.5 px-3">Notes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFF1EE]">
+                  {qcRecords.map((qc) => (
+                    <tr key={qc.id}>
+                      <td className="py-2.5 px-3 font-mono font-semibold text-[#131314]">{qc.orderId}</td>
+                      <td className="py-2.5 px-3 font-medium text-[#131314]">{qc.checkpoint}</td>
+                      <td className="py-2.5 px-3 font-mono text-[#5F6368]">{qc.measuredValue || '—'}</td>
+                      <td className="py-2.5 px-3 font-mono font-semibold">
+                        <span
+                          className={
+                            qc.status === 'Pass'
+                              ? 'text-[#1F6E43]'
+                              : qc.status === 'Hold'
+                                ? 'text-[#B3261E]'
+                                : 'text-[#8F5B30]'
+                          }
+                        >
+                          {qc.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-[#5F6368]">
+                        {qc.inspectorName}
+                      </td>
+                      <td className="py-2.5 px-3 text-[#5F6368]">{qc.notes || '—'}</td>
+                    </tr>
+                  ))}
+                  {qcRecords.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-[#5F6368]">
+                        No mill quality-control records logged yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 

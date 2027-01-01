@@ -732,6 +732,70 @@ export async function initDatabaseSchema(
       count INTEGER NOT NULL DEFAULT 1,
       PRIMARY KEY (key_hash, bucket, window_start)
     );
+
+    CREATE TABLE IF NOT EXISTS quotations (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER,
+      client_name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      parish TEXT NOT NULL,
+      preset_id TEXT NOT NULL,
+      model_name TEXT NOT NULL,
+      cassette_count INTEGER NOT NULL,
+      config_json TEXT NOT NULL,
+      bom_json TEXT NOT NULL,
+      milestones_json TEXT NOT NULL,
+      currency_code TEXT NOT NULL DEFAULT 'JMD',
+      subtotal_jmd INTEGER NOT NULL,
+      customization_jmd INTEGER NOT NULL DEFAULT 0,
+      allowances_jmd INTEGER NOT NULL DEFAULT 0,
+      tax_jmd INTEGER NOT NULL DEFAULT 0,
+      grand_total_jmd INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Estimated — Pending Review',
+      valid_until TEXT NOT NULL,
+      terms_text TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      staff_notes TEXT NOT NULL DEFAULT '',
+      approved_by TEXT,
+      approved_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reservations (
+      id TEXT PRIMARY KEY,
+      quotation_id TEXT,
+      user_id INTEGER,
+      client_name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      parish TEXT NOT NULL,
+      preset_id TEXT NOT NULL,
+      model_name TEXT NOT NULL,
+      cassette_count INTEGER NOT NULL,
+      production_window TEXT NOT NULL,
+      deposit_pct INTEGER NOT NULL DEFAULT 10,
+      deposit_jmd INTEGER NOT NULL,
+      grand_total_jmd INTEGER NOT NULL,
+      config_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Reserved — Deposit Pending',
+      cancellation_policy TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS mill_qc_records (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      batch_id TEXT NOT NULL DEFAULT '',
+      checkpoint TEXT NOT NULL,
+      measured_value TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Passed',
+      inspector_name TEXT NOT NULL,
+      inspector_email TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      inspected_at TEXT NOT NULL
+    );
   `);
 
   // Safe idempotent column migrations for existing databases

@@ -7,9 +7,10 @@ import {
   Lock,
   Search,
   Send,
+  ShieldCheck,
   Truck,
 } from 'lucide-react';
-import { api, CustomerOrderLookupResponse } from '../lib/apiClient';
+import { api, CustomerOrderLookupResponse, MillQcRecord } from '../lib/apiClient';
 import { HOUSE_MEDIA } from '../lib/mediaAssets';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 
@@ -40,6 +41,7 @@ export function CustomerTrackOrderView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState<CustomerOrderLookupResponse | null>(null);
+  const [qcRecords, setQcRecords] = useState<MillQcRecord[]>([]);
   const [chatDraft, setChatDraft] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
   const [msgError, setMsgError] = useState<string | null>(null);
@@ -48,10 +50,15 @@ export function CustomerTrackOrderView({
     setError(null);
     setLoading(true);
     try {
-      const data = await api.lookupOrder(id, email);
+      const [data, qc] = await Promise.all([
+        api.lookupOrder(id, email),
+        api.getOrderQcRecords(id, email).catch(() => ({ records: [] as MillQcRecord[] })),
+      ]);
       setRecord(data);
+      setQcRecords(qc.records ?? []);
     } catch (err) {
       setRecord(null);
+      setQcRecords([]);
       setError(err instanceof Error ? err.message : 'Unable to locate order.');
     } finally {
       setLoading(false);
@@ -359,6 +366,64 @@ export function CustomerTrackOrderView({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Mill Quality-Control Checkpoints */}
+              <div className="space-y-3 pt-2" data-testid="customer-qc-checkpoints">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#1F6E43]" aria-hidden="true" />
+                    <h3 className="font-display text-lg font-semibold text-[#131314]">
+                      Mill Quality-Control Checkpoints
+                    </h3>
+                  </div>
+                  <span className="font-mono text-xs text-[#5F6368]">
+                    {qcRecords.length} logged sign-off{qcRecords.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                {qcRecords.length === 0 ? (
+                  <p className="text-xs text-[#5F6368] bg-[#F7F8F7] border border-[#E3E5E2] rounded-2xl px-4 py-3">
+                    No mill inspection checkpoints recorded yet. As your cassettes clear CNC groove
+                    tolerance, dry-fit edge-bolt alignment, and cedar oil curing, signed inspector
+                    records appear here automatically.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#E3E5E2] border border-[#E3E5E2] rounded-2xl overflow-hidden">
+                    {qcRecords.map((qc) => (
+                      <div
+                        key={qc.id}
+                        className="px-4 py-3 flex flex-wrap items-start justify-between gap-3 text-xs bg-white"
+                      >
+                        <div className="space-y-0.5">
+                          <p className="font-semibold text-[#131314]">
+                            {qc.checkpoint}
+                            {qc.measuredValue ? (
+                              <span className="ml-2 font-mono text-[11px] font-normal text-[#5F6368]">
+                                ({qc.measuredValue})
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="font-mono text-[10px] text-[#5F6368]">
+                            Inspector: {qc.inspectorName} · {qc.inspectedAt.slice(0, 16).replace('T', ' ')}
+                            {qc.batchId ? ` · Batch ${qc.batchId}` : ''}
+                          </p>
+                          {qc.notes && <p className="text-[11px] text-[#5F6368]">{qc.notes}</p>}
+                        </div>
+                        <span
+                          className={`font-mono text-[11px] font-semibold ${
+                            qc.status === 'Pass'
+                              ? 'text-[#1F6E43]'
+                              : qc.status === 'Hold'
+                                ? 'text-[#B3261E]'
+                                : 'text-[#8F5B30]'
+                          }`}
+                        >
+                          {qc.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {record.attachments && record.attachments.length > 0 && (

@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  CalendarCheck,
   Check,
   Copy,
+  FileText,
   FolderOpen,
   Layers,
   Link2,
@@ -18,6 +20,8 @@ import {
 import {
   CustomerOrderSummary,
   CustomerUser,
+  QuotationRecord,
+  ReservationRecord,
   SavedProject,
 } from '../lib/apiClient';
 import {
@@ -33,6 +37,8 @@ interface CustomerDashboardWorkspaceProps {
   customerAuthLoading: boolean;
   projects: SavedProject[];
   orders: CustomerOrderSummary[];
+  quotations?: QuotationRecord[];
+  reservations?: ReservationRecord[];
   projectsLoading: boolean;
   activeProjectId: string | null;
   currentConfig: ConfigState;
@@ -61,6 +67,8 @@ export function CustomerDashboardWorkspace({
   customerAuthLoading,
   projects,
   orders,
+  quotations = [],
+  reservations = [],
   projectsLoading,
   activeProjectId,
   currentConfig,
@@ -461,12 +469,14 @@ export function CustomerDashboardWorkspace({
             </div>
             <div className="bg-white border border-[#E3E5E2] rounded-[24px] p-5 space-y-1">
               <p className="font-mono text-[10px] uppercase tracking-wider text-[#5E6063]">
-                Linked Requisitions
+                Commercial Activity
               </p>
               <p className="font-mono text-2xl font-semibold text-[#131314] tabular-nums">
-                {orders.length}
+                {orders.length + quotations.length + reservations.length}
               </p>
-              <p className="font-mono text-[11px] text-[#5E6063]">Yard requests &amp; quotes</p>
+              <p className="font-mono text-[11px] text-[#5E6063]">
+                {quotations.length} quotes · {reservations.length} slots · {orders.length} orders
+              </p>
             </div>
             <div className="bg-[#131314] text-[#F2F3F1] rounded-[24px] p-5 space-y-1">
               <p className="font-mono text-[10px] uppercase tracking-wider text-[#D9A77A]">
@@ -746,6 +756,106 @@ export function CustomerDashboardWorkspace({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Formal Quotations & Production Slot Reservations */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div
+              className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4"
+              data-testid="customer-quotations-panel"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                  <h2 className="font-display text-xl font-semibold text-[#131314]">
+                    Formal Quotations ({quotations.length})
+                  </h2>
+                </div>
+                <span className="font-mono text-[10px] text-[#5E6063]">30-day validity</span>
+              </div>
+
+              {quotations.length === 0 ? (
+                <p className="text-xs text-[#5E6063]">
+                  No formal quotations generated yet. Open Reality Studio or the Model Comparator to
+                  request an itemized QT reference with 30-day price lock.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E3E5E2]">
+                  {quotations.map((q) => (
+                    <div key={q.id} className="py-3 space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                        <span className="font-semibold text-[#131314]">{q.id}</span>
+                        <span className="text-[#1F6E43] font-semibold">{q.status}</span>
+                      </div>
+                      <p className="font-semibold text-[#131314]">{q.modelName}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#5E6063] tabular-nums">
+                        <span>
+                          {q.cassetteCount} cassettes · Valid until {q.validUntil.slice(0, 10)}
+                        </span>
+                        <span className="font-semibold text-[#131314]">
+                          {formatMoney(q.grandTotalJmd, siteSettings)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div
+              className="bg-white border border-[#E3E5E2] rounded-[28px] p-6 space-y-4"
+              data-testid="customer-reservations-panel"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CalendarCheck className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                  <h2 className="font-display text-xl font-semibold text-[#131314]">
+                    Production Slot Reservations ({reservations.length})
+                  </h2>
+                </div>
+                <span className="font-mono text-[10px] text-[#5E6063]">Kingston Mill Queue</span>
+              </div>
+
+              {reservations.length === 0 ? (
+                <p className="text-xs text-[#5E6063]">
+                  No mill fabrication slots reserved yet. Reserve a monthly production window from
+                  Reality Studio to hold your build allotment.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E3E5E2]">
+                  {reservations.map((r) => (
+                    <div key={r.id} className="py-3 space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                        <span className="font-semibold text-[#131314]">
+                          {r.id} · {r.productionWindow}
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            r.status === 'Cancelled'
+                              ? 'text-[#B3261E]'
+                              : r.status === 'Confirmed'
+                                ? 'text-[#1F6E43]'
+                                : 'text-[#8F5B30]'
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </div>
+                      <p className="font-semibold text-[#131314]">{r.modelName}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#5E6063] tabular-nums">
+                        <span>
+                          Deposit ({r.depositPct}%): {formatMoney(r.depositJmd, siteSettings)}
+                        </span>
+                        <span className="text-[#131314] font-semibold">
+                          Total {formatMoney(r.grandTotalJmd, siteSettings)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#5E6063]">{r.cancellationPolicy}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

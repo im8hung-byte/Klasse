@@ -962,4 +962,219 @@ test('CSRF guard blocks forged cross-site cookie mutations, orders use authorita
   }
 });
 
+test('HTTP integration: formal quotations, slot reservations with overbooking/duplicate guard, mill QC, and site elevation bounds', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  const tmpFile = path.join(os.tmpdir(), `commercial-int-test-${Date.now()}.sqlite`);
+  const { app, db, closeFrontend } = await createApp(tmpFile);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // Provision an admin staff account for staff endpoints
+    const staffEmail = 'ops.admin@buchtwerke.test';
+    await db.run(
+      `INSERT INTO users (email, password_hash, full_name, role, title, created_at)
+       VALUES (?, ?, ?, 'admin', 'Mill Director', ?)`,
+      [staffEmail, hashPassword('MillDirector2027!'), 'Ops Director', new Date().toISOString()],
+    );
+    const staffLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ email: staffEmail, password: 'MillDirector2027!' }),
+    });
+    assert.equal(staffLoginRes.status, 200);
+    const staffCookie = (staffLoginRes.headers.get('set-cookie') || '').split(';')[0];
+
+    // 1. Create formal quotation with customization -> verify authoritative server recalculation
+    const cfg = createInitialConfig('base', 'locked-timber');
+    cfg.customization = {
+      exteriorFinish: 'shou-sugi-ban',
+      roofFinish: 'matte-charcoal',
+      interiorWallFinish: 'natural-birch',
+      interiorFloorFinish: 'honed-concrete',
+      upgrades: ['kitchen-galley'],
+    };
+    const quoteRes = await fetch(`${baseUrl}/api/quotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        clientName: 'Simone Grant',
+        email: 'simone@ridge.jm',
+        parish: 'St Andrew',
+        currencyCode: 'JMD',
+        config: cfg,
+        notes: 'Confirm ridge setback clearance.',
+      }),
+    });
+    assert.equal(quoteRes.status, 201);
+    const quoteData = (await quoteRes.json()) as {
+      quotation: { id: string; cassetteCount: number; customizationJmd: number; grandTotalJmd: number; status: string };
+    };
+    assert.match(quoteData.quotation.id, /^QT-/);
+    assert.equal(quoteData.quotation.cassetteCount, 96);
+    assert.ok(quoteData.quotation.customizationJmd > 285000);
+    assert.equal(quoteData.quotation.grandTotalJmd, 2125003 + quoteData.quotation.customizationJmd);
+
+    // Lookup quotation with matching email succeeds, mismatched email fails 403/404
+    const lookupOk = await fetch(
+      `${baseUrl}/api/quotations/lookup?id=${encodeURIComponent(quoteData.quotation.id)}&email=simone@ridge.jm`,
+    );
+    assert.equal(lookupOk.status, 200);
+    const lookupBad = await fetch(
+      `${baseUrl}/api/quotations/lookup?id=${encodeURIComponent(quoteData.quotation.id)}&email=wrong@ridge.jm`,
+    );
+    assert.ok(lookupBad.status === 403 || lookupBad.status === 404);
+
+    // Staff approves formal quotation
+    const approveRes = await fetch(
+      `${baseUrl}/api/staff/quotations/${encodeURIComponent(quoteData.quotation.id)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          Cookie: staffCookie,
+        },
+        body: JSON.stringify({ status: 'Approved & Issued', staffNotes: 'Verified mill lumber stock.' }),
+      },
+    );
+    assert.equal(approveRes.status, 200);
+    const approvedQuote = (await approveRes.json()) as { quotation: { status: string } };
+    assert.equal(approvedQuote.quotation.status, 'Approved & Issued');
+
+    // 2. Check live slot availability -> reserve slot -> duplicate booking blocked with 409 -> cancel releases slot
+    const availRes = await fetch(`${baseUrl}/api/reservations/availability`);
+    assert.equal(availRes.status, 200);
+    const avail = (await availRes.json()) as {
+      slots: { windowId: string; remainingSlots: number; totalCapacity: number }[];
+    };
+    assert.ok(avail.slots.length >= 4);
+    const targetWindow = avail.slots[0].windowId;
+    const beforeRemaining = avail.slots[0].remainingSlots;
+
+    const reserveRes = await fetch(`${baseUrl}/api/reservations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        clientName: 'Simone Grant',
+        email: 'simone@ridge.jm',
+        parish: 'St Andrew',
+        productionWindow: targetWindow,
+        quotationId: quoteData.quotation.id,
+        config: cfg,
+      }),
+    });
+    assert.equal(reserveRes.status, 201);
+    const reserved = (await reserveRes.json()) as {
+      reservation: { id: string; productionWindow: string; depositPct: number; depositJmd: number };
+    };
+    assert.match(reserved.reservation.id, /^RES-/);
+    assert.equal(reserved.reservation.depositPct, 10);
+
+    // Duplicate booking for same email + window returns 409 Conflict
+    const dupRes = await fetch(`${baseUrl}/api/reservations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        clientName: 'Simone Grant',
+        email: 'simone@ridge.jm',
+        parish: 'St Andrew',
+        productionWindow: targetWindow,
+        config: cfg,
+      }),
+    });
+    assert.equal(dupRes.status, 409);
+
+    // Verify remaining slots decreased by 1
+    const availAfter = (await (await fetch(`${baseUrl}/api/reservations/availability`)).json()) as {
+      slots: { windowId: string; remainingSlots: number }[];
+    };
+    const slotAfter = availAfter.slots.find((s) => s.windowId === targetWindow);
+    assert.equal(slotAfter?.remainingSlots, beforeRemaining - 1);
+
+    // Staff cancels reservation -> slot capacity restored
+    const cancelRes = await fetch(
+      `${baseUrl}/api/staff/reservations/${encodeURIComponent(reserved.reservation.id)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          Cookie: staffCookie,
+        },
+        body: JSON.stringify({ status: 'Cancelled' }),
+      },
+    );
+    assert.equal(cancelRes.status, 200);
+    const availRestored = (await (await fetch(`${baseUrl}/api/reservations/availability`)).json()) as {
+      slots: { windowId: string; remainingSlots: number }[];
+    };
+    assert.equal(
+      availRestored.slots.find((s) => s.windowId === targetWindow)?.remainingSlots,
+      beforeRemaining,
+    );
+
+    // 3. Mill QC record creation by staff + email-verified customer visibility
+    const orderRes = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        mode: 'house',
+        clientName: 'Simone Grant',
+        email: 'simone@ridge.jm',
+        parish: 'St Andrew',
+        config: createInitialConfig('mini', 'locked-timber'),
+      }),
+    });
+    assert.equal(orderRes.status, 201);
+    const orderBody = (await orderRes.json()) as { orderId: string };
+
+    const qcCreateRes = await fetch(`${baseUrl}/api/staff/qc-records`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: staffCookie,
+      },
+      body: JSON.stringify({
+        orderId: orderBody.orderId,
+        checkpoint: 'CNC Dado Groove Tolerance',
+        measuredValue: '0.502 in',
+        status: 'Pass',
+        notes: 'Verified across all 36 cassettes.',
+      }),
+    });
+    assert.equal(qcCreateRes.status, 201);
+
+    const qcCustomerOk = await fetch(
+      `${baseUrl}/api/orders/${encodeURIComponent(orderBody.orderId)}/qc?email=simone@ridge.jm`,
+    );
+    assert.equal(qcCustomerOk.status, 200);
+    const qcList = (await qcCustomerOk.json()) as { records: { checkpoint: string; status: string }[] };
+    assert.equal(qcList.records.length, 1);
+    assert.equal(qcList.records[0].checkpoint, 'CNC Dado Groove Tolerance');
+
+    const qcWrongEmail = await fetch(
+      `${baseUrl}/api/orders/${encodeURIComponent(orderBody.orderId)}/qc?email=intruder@example.com`,
+    );
+    assert.ok(qcWrongEmail.status === 403 || qcWrongEmail.status === 404);
+
+    // 4. Site elevation lookup enforces Jamaica coordinate bounds (SSRF & input hardening)
+    const badCoordRes = await fetch(`${baseUrl}/api/site/elevation?lat=51.5&lng=-0.12`);
+    assert.equal(badCoordRes.status, 400);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (closeFrontend) await closeFrontend();
+    await db.close();
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+  }
+});
+
+
 

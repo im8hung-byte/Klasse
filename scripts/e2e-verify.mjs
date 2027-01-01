@@ -143,9 +143,13 @@ try {
   await page.click('[data-testid="comparator-tab-side-by-side"]');
   await page.waitForSelector('[data-testid="model-comparator-grid"]', { timeout: 8000 });
   const comparatorGridVisible = await page.locator('[data-testid="model-comparator-grid"]').isVisible();
+  await page.click('[data-testid="comparator-tab-financing"]');
+  await page.waitForSelector('[data-testid="payment-financing-estimator"]', { timeout: 8000 });
+  const homeFinancingVisible = await page.locator('[data-testid="payment-financing-estimator"]').isVisible();
   results.desktop.home = {
     loadMs: homeLoadMs,
     comparatorGridVisible,
+    homeFinancingVisible,
     ...(await inspectPage(page, 'desktop:/')),
   };
 
@@ -279,6 +283,50 @@ try {
   await page.click('[data-testid="toggle-pe-calcs"]');
   await page.waitForSelector('[data-testid="structural-pe-panel"]', { timeout: 8000 });
   const peDisclaimerCount = await page.locator('[data-testid="pe-preliminary-disclaimer"]').count();
+
+  // Verify Interactive CAD Blueprints, Site-Fit Checker, Finishes Pricing, Financing Estimator & Commercial Drawer
+  await page.click('[data-testid="tab-blueprints"]');
+  await page.waitForSelector('[data-testid="interactive-cad-viewer"]', { timeout: 8000 });
+  await page.click('[data-testid="cad-tab-floorplan"]');
+  const cadViewerVisible = await page.locator('[data-testid="interactive-cad-viewer"]').isVisible();
+
+  await page.click('[data-testid="tab-site"]');
+  await page.waitForSelector('[data-testid="hillside-site-fit-checker"]', { timeout: 8000 });
+  const siteCheckerVisible = await page.locator('[data-testid="hillside-site-fit-checker"]').isVisible();
+
+  await page.click('[data-testid="tab-streetview"]');
+  await page.click('[data-testid="inspector-tab-finishes"]');
+  await page.waitForSelector('[data-testid="inspector-finishes-panel"]', { timeout: 8000 });
+  const totalBeforeFinish = (await page.textContent('[data-testid="builder-total-jmd"]'))?.trim();
+  await page.click('[data-testid="finish-ext-shou-sugi-ban"]');
+  await page.waitForTimeout(250);
+  const totalAfterFinish = (await page.textContent('[data-testid="builder-total-jmd"]'))?.trim();
+  // Reset back to oiled cedar for clean canonical baseline
+  await page.click('[data-testid="finish-ext-oiled-cedar"]');
+  await page.waitForTimeout(200);
+
+  await page.click('[data-testid="toggle-payment-estimator"]');
+  await page.waitForSelector('[data-testid="payment-financing-estimator"]', { timeout: 8000 });
+  await page.click('[data-testid="finance-currency-USD"]');
+  const studioFinancingVisible = await page.locator('[data-testid="payment-financing-estimator"]').isVisible();
+  await page.click('[data-testid="toggle-payment-estimator"]');
+
+  // Commercial Formal Quote (QT-...) & Slot Availability E2E
+  await page.click('[data-testid="studio-request-quote-btn"]');
+  await page.waitForSelector('[data-testid="request-drawer"]', { timeout: 8000 });
+  await page.fill('[data-testid="drawer-client-name"]', 'Devon Clarke');
+  await page.fill('[data-testid="drawer-client-email"]', testEmail);
+  await page.click('[data-testid="drawer-submit-btn"]');
+  await page.waitForSelector('[data-testid="quotation-confirmation"]', { timeout: 10000 });
+  const quoteConfirmed = await page.locator('[data-testid="quotation-confirmation"]').isVisible();
+
+  // Switch to Reserve Slot tab & verify live production windows loaded
+  await page.click('[data-testid="drawer-tab-reserve"]');
+  await page.waitForSelector('[data-testid="reservation-window-picker"]', { timeout: 8000 });
+  const slotOptionCount = await page.locator('[data-testid^="slot-option-"]').count();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+
   const studioAudit = await inspectPage(page, 'desktop:/studio');
 
   results.desktop.studio = {
@@ -287,6 +335,12 @@ try {
     builderBaySwapped: bay0Before !== bay0After,
     bay0Before,
     bay0After,
+    cadViewerVisible,
+    siteCheckerVisible,
+    finishPriceUpdated: totalBeforeFinish !== totalAfterFinish,
+    studioFinancingVisible,
+    quoteConfirmed,
+    slotOptionCount,
     verifiedModels,
     rotationFillerViolations,
     distinctModelImgCount: new Set(Object.values(verifiedModels).map((m) => m.stageImgSrc)).size,
@@ -398,6 +452,27 @@ if (results.desktop.studio?.distinctModelImgCount !== 6) {
 }
 if (!results.desktop.home?.comparatorGridVisible) {
   failures.push('side-by-side-comparator-not-visible');
+}
+if (!results.desktop.home?.homeFinancingVisible) {
+  failures.push('home-financing-tab-not-visible');
+}
+if (!results.desktop.studio?.cadViewerVisible) {
+  failures.push('interactive-cad-viewer-not-visible');
+}
+if (!results.desktop.studio?.siteCheckerVisible) {
+  failures.push('hillside-site-fit-checker-not-visible');
+}
+if (!results.desktop.studio?.finishPriceUpdated) {
+  failures.push('finish-customization-did-not-update-price');
+}
+if (!results.desktop.studio?.studioFinancingVisible) {
+  failures.push('studio-financing-estimator-not-visible');
+}
+if (!results.desktop.studio?.quoteConfirmed) {
+  failures.push('formal-quotation-e2e-failed');
+}
+if ((results.desktop.studio?.slotOptionCount ?? 0) < 4) {
+  failures.push(`production-slots-missing:${results.desktop.studio?.slotOptionCount}`);
 }
 if ((results.desktop.studio?.rotationFillerViolations?.length ?? 0) > 0) {
   failures.push(`rotation-filler-violations:${JSON.stringify(results.desktop.studio.rotationFillerViolations)}`);

@@ -72,9 +72,24 @@ import {
   computeStructuralCalcs,
   StructuralDesignInputs,
 } from '../lib/structuralEngineering';
+import {
+  CustomizationSelection,
+  DEFAULT_CUSTOMIZATION,
+  EXTERIOR_FINISH_OPTIONS,
+  INTERIOR_FLOOR_FINISH_OPTIONS,
+  INTERIOR_WALL_FINISH_OPTIONS,
+  isUpgradeEligibleForModel,
+  ROOF_FINISH_OPTIONS,
+  sanitizeCustomizationForModel,
+  UPGRADE_OPTIONS,
+  UpgradeOptionId,
+} from '../lib/customizationCatalog';
 import { HOUSE_MEDIA, VERIFIED_SCHEMATICS } from '../lib/mediaAssets';
 import { findStreetViewNode, getStreetViewTour } from '../lib/streetViewGraph';
+import { HillsideSiteFitChecker } from './HillsideSiteFitChecker';
+import { InteractiveCadViewer } from './InteractiveCadViewer';
 import { InteractivePlanMinimap } from './InteractivePlanMinimap';
+import { PaymentFinancingEstimator } from './PaymentFinancingEstimator';
 import { RealityViewport360 } from './RealityViewport360';
 import { StructuralEngineeringPanel } from './StructuralEngineeringPanel';
 
@@ -100,7 +115,8 @@ interface HouseBuilderWorkspaceProps {
   onClickFloorBay: (index: number) => void;
   onSetFloorBay: (index: number, type: FloorBayType) => void;
   onToggleAllowance: (key: keyof ConfigState['allowances']) => void;
-  onRequestBuild: () => void;
+  onUpdateCustomization?: (patch: Partial<CustomizationSelection>) => void;
+  onRequestBuild: (tab?: 'quote' | 'reserve' | 'order') => void;
   onSendToFactory?: () => void;
   isStaff?: boolean;
   siteSettings: SiteSettings;
@@ -180,6 +196,7 @@ export function HouseBuilderWorkspace({
   onClickFloorBay,
   onSetFloorBay,
   onToggleAllowance,
+  onUpdateCustomization,
   onRequestBuild,
   onSendToFactory,
   isStaff = false,
@@ -194,10 +211,14 @@ export function HouseBuilderWorkspace({
   onOpenDashboard,
 }: HouseBuilderWorkspaceProps) {
   const [builderSubMode, setBuilderSubMode] = useState<'streetview' | 'blueprints' | 'site'>('streetview');
+  const [cadRenderMode, setCadRenderMode] = useState<'interactive' | 'sheets'>('interactive');
+  const [siteViewMode, setSiteViewMode] = useState<'checker' | 'photo'>('checker');
   const [activeBlueprintSheet, setActiveBlueprintSheet] = useState<'front' | 'side' | 'plan'>('front');
-  const [inspectorStep, setInspectorStep] = useState<'baseline' | 'envelope' | 'takeoff' | 'export'>('baseline');
+  const [inspectorStep, setInspectorStep] = useState<'baseline' | 'envelope' | 'finishes' | 'takeoff' | 'export'>('baseline');
   const [bayFamilyTab, setBayFamilyTab] = useState<CassetteSlotKind>('lower');
   const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
+  const [showPaymentEstimator, setShowPaymentEstimator] = useState<boolean>(false);
+  const paymentAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const streetViewNodes = useMemo(
     () => getStreetViewTour(config.presetId, config.walls.front[0]),
@@ -330,8 +351,27 @@ export function HouseBuilderWorkspace({
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadPdf = () => {
-    downloadArchitecturalPdfProposal({
+  const activeCustomization = useMemo(
+    () =>
+      sanitizeCustomizationForModel(
+        config.customization ?? DEFAULT_CUSTOMIZATION,
+        config.presetId,
+        metrics.footprintSqFt,
+      ),
+    [config.customization, config.presetId, metrics.footprintSqFt],
+  );
+
+  const handleToggleUpgrade = (id: UpgradeOptionId) => {
+    if (!onUpdateCustomization) return;
+    const exists = activeCustomization.upgrades.includes(id);
+    const nextUpgrades = exists
+      ? activeCustomization.upgrades.filter((u) => u !== id)
+      : [...activeCustomization.upgrades, id];
+    onUpdateCustomization({ upgrades: nextUpgrades });
+  };
+
+  const handleDownloadPdf = async () => {
+    await downloadArchitecturalPdfProposal({
       config,
       metrics,
       siteSettings,
@@ -339,7 +379,7 @@ export function HouseBuilderWorkspace({
       selectedParcel,
     });
     setFactoryNotice(
-      `Downloaded branded 2-page PDF proposal (${activePreset.name} · ${formatMoney(metrics.grandTotalJmd, siteSettings)}).`,
+      `Downloaded branded 3-page PDF proposal (${activePreset.name} · ${formatMoney(metrics.grandTotalJmd, siteSettings)}).`,
     );
   };
 
@@ -509,6 +549,30 @@ export function HouseBuilderWorkspace({
                 <span>Engineering</span>
               </button>
             )}
+
+            <button
+              type="button"
+              data-testid="toggle-payment-estimator"
+              onClick={() => {
+                setShowPaymentEstimator((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    window.setTimeout(() => {
+                      paymentAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 60);
+                  }
+                  return next;
+                });
+              }}
+              aria-pressed={showPaymentEstimator}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                showPaymentEstimator
+                  ? 'bg-[#8F5B30] text-white border-[#8F5B30]'
+                  : 'bg-[#FFFFFF] text-[#131314] border-[#D6D9D5] hover:bg-[#EFF1EE]'
+              }`}
+            >
+              <span>Financing</span>
+            </button>
 
             <div
               className="inline-flex items-center p-0.5 rounded-full bg-[#EFF1EE] border border-[#E3E5E2]"
@@ -745,20 +809,38 @@ export function HouseBuilderWorkspace({
             return (
               <div
                 data-testid="blueprints-cad-viewer"
-                className="w-full min-h-[440px] sm:h-[540px] lg:h-[590px] xl:h-[620px] bg-[#F7F8F7] flex flex-col justify-between"
+                className="w-full min-h-[460px] bg-[#F7F8F7] flex flex-col justify-between"
               >
-                <div className="px-5 py-3.5 border-b border-[#E3E5E2] bg-[#FFFFFF] flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8F5B30] font-semibold">
-                      Orthographic CAD Blueprint · {activePreset.name} ({isOnePiece ? '1 pc' : `${metrics.baysX}×${metrics.baysZ}`})
-                    </p>
-                    <p className="font-display text-sm sm:text-base font-semibold text-[#131314] mt-0.5">
-                      {activeSheet.caption}
-                    </p>
+                <div className="px-4 sm:px-5 py-3 border-b border-[#E3E5E2] bg-[#FFFFFF] flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center p-0.5 rounded-full bg-[#EFF1EE] border border-[#E3E5E2]">
+                    <button
+                      type="button"
+                      data-testid="cad-mode-interactive"
+                      onClick={() => setCadRenderMode('interactive')}
+                      className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                        cadRenderMode === 'interactive'
+                          ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                          : 'text-[#5F6368] hover:text-[#131314]'
+                      }`}
+                    >
+                      Interactive CAD (Live)
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="cad-mode-sheets"
+                      onClick={() => setCadRenderMode('sheets')}
+                      className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                        cadRenderMode === 'sheets'
+                          ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                          : 'text-[#5F6368] hover:text-[#131314]'
+                      }`}
+                    >
+                      Orthographic Sheets
+                    </button>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] text-[#5F6368] bg-[#EFF1EE] border border-[#E3E5E2] px-3 py-1 rounded-full tabular-nums">
-                      {activeSheet.dimensions}
+                    <span className="font-mono text-[11px] text-[#5F6368] tabular-nums">
+                      {activePreset.name} · {metrics.totalCassettes} pcs
                     </span>
                     <button
                       type="button"
@@ -771,44 +853,56 @@ export function HouseBuilderWorkspace({
                   </div>
                 </div>
 
-                <div className="flex-1 p-4 sm:p-6 flex items-center justify-center overflow-hidden">
-                  <img
-                    src={activeSheet.src}
-                    alt={activeSheet.alt}
-                    className="max-w-full max-h-full object-contain rounded-xl bg-[#FFFFFF] border border-[#E3E5E2] p-3 shadow-sm"
-                  />
-                </div>
-
-                <div className="px-5 py-3 border-t border-[#E3E5E2] bg-[#FFFFFF] flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5" role="tablist" aria-label="Blueprint orthographic sheets">
-                    {(
-                      [
-                        ['front', 'Front Elevation'],
-                        ['side', 'Side Elevation'],
-                        ['plan', 'Floorplan'],
-                      ] as const
-                    ).map(([sheetKey, label]) => (
-                      <button
-                        key={sheetKey}
-                        type="button"
-                        role="tab"
-                        aria-selected={activeBlueprintSheet === sheetKey}
-                        data-testid={`blueprint-sheet-${sheetKey}`}
-                        onClick={() => setActiveBlueprintSheet(sheetKey)}
-                        className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors border ${
-                          activeBlueprintSheet === sheetKey
-                            ? 'bg-[#131314] text-[#F2F3F1] border-[#131314] font-semibold'
-                            : 'bg-[#EFF1EE] text-[#5F6368] border-[#E3E5E2] hover:text-[#131314]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                {cadRenderMode === 'interactive' ? (
+                  <div className="p-3 sm:p-4">
+                    <InteractiveCadViewer
+                      config={config}
+                      metrics={metrics}
+                      siteSettings={siteSettings}
+                      onSetBayType={handleGuardedSetBay}
+                    />
                   </div>
-                  <span className="font-mono text-[10px] text-[#5F6368]">
-                    Generated directly from 50&quot; cassette math · {metrics.totalCassettes} total pcs
-                  </span>
-                </div>
+                ) : (
+                  <>
+                    <div className="flex-1 p-4 sm:p-6 flex items-center justify-center overflow-hidden min-h-[360px]">
+                      <img
+                        src={activeSheet.src}
+                        alt={activeSheet.alt}
+                        className="max-w-full max-h-[420px] object-contain rounded-xl bg-[#FFFFFF] border border-[#E3E5E2] p-3 shadow-sm"
+                      />
+                    </div>
+                    <div className="px-5 py-3 border-t border-[#E3E5E2] bg-[#FFFFFF] flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5" role="tablist" aria-label="Blueprint orthographic sheets">
+                        {(
+                          [
+                            ['front', 'Front Elevation'],
+                            ['side', 'Side Elevation'],
+                            ['plan', 'Floorplan'],
+                          ] as const
+                        ).map(([sheetKey, label]) => (
+                          <button
+                            key={sheetKey}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeBlueprintSheet === sheetKey}
+                            data-testid={`blueprint-sheet-${sheetKey}`}
+                            onClick={() => setActiveBlueprintSheet(sheetKey)}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors border ${
+                              activeBlueprintSheet === sheetKey
+                                ? 'bg-[#131314] text-[#F2F3F1] border-[#131314] font-semibold'
+                                : 'bg-[#EFF1EE] text-[#5F6368] border-[#E3E5E2] hover:text-[#131314]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="font-mono text-[10px] text-[#5F6368]">
+                        {activeSheet.dimensions} · {metrics.totalCassettes} total pcs
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })()}
@@ -816,38 +910,84 @@ export function HouseBuilderWorkspace({
           {builderSubMode === 'site' && (() => {
             const sitePhoto = SITE_CONTEXT_MEDIA[placementMode];
             return (
-              <div
-                data-testid="site-photo-viewer"
-                className="aspect-[16/10] sm:aspect-auto sm:h-[540px] lg:h-[590px] xl:h-[620px] w-full relative bg-[#0E0F10] overflow-hidden"
-              >
-                <img
-                  src={sitePhoto.src}
-                  alt={sitePhoto.alt}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-5 pt-12 pb-5 text-white">
-                  <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div className="max-w-xl">
-                      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D9A77A] font-semibold">
-                        {selectedParcel.name} · {selectedParcel.parish} · {selectedParcel.elevationFt.toLocaleString()} ft elev
-                      </p>
-                      <h2 className="font-display text-lg sm:text-xl font-semibold text-white mt-0.5">
-                        {sitePhoto.title}
-                      </h2>
-                      <p className="text-xs text-[#E3E5E2] mt-1 leading-relaxed">
-                        {sitePhoto.note}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl bg-[#0E0F10]/85 border border-white/15 backdrop-blur-md px-3.5 py-2 font-mono text-[11px] tabular-nums">
-                      <span className="text-[#C4C7C5]">Slope {hillsidePitchDeg}° · </span>
-                      <span className={siteCheck.slopeStatus === 'PASS' ? 'text-[#5BB974] font-semibold' : 'text-[#F6ABA6] font-semibold'}>
-                        {siteCheck.slopeStatus}
-                      </span>
-                      <span className="text-[#C4C7C5]"> · {FLOOR_LABELS[config.floorType]}</span>
+              <div className="w-full bg-[#F7F8F7] flex flex-col">
+                <div className="px-4 sm:px-5 py-3 border-b border-[#E3E5E2] bg-[#FFFFFF] flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center p-0.5 rounded-full bg-[#EFF1EE] border border-[#E3E5E2]">
+                    <button
+                      type="button"
+                      data-testid="site-mode-checker"
+                      onClick={() => setSiteViewMode('checker')}
+                      className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                        siteViewMode === 'checker'
+                          ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                          : 'text-[#5F6368] hover:text-[#131314]'
+                      }`}
+                    >
+                      Parcel Slope &amp; Setback Checker
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="site-mode-photo"
+                      onClick={() => setSiteViewMode('photo')}
+                      className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                        siteViewMode === 'photo'
+                          ? 'bg-[#131314] text-[#F2F3F1] font-semibold'
+                          : 'text-[#5F6368] hover:text-[#131314]'
+                      }`}
+                    >
+                      Site Context Photography
+                    </button>
+                  </div>
+                  <span className="font-mono text-[11px] text-[#5F6368] tabular-nums">
+                    {selectedParcel.name} · {hillsidePitchDeg}° · {FLOOR_LABELS[config.floorType]}
+                  </span>
+                </div>
+
+                {siteViewMode === 'checker' ? (
+                  <div className="p-3 sm:p-4">
+                    <HillsideSiteFitChecker
+                      presetId={config.presetId}
+                      metrics={metrics}
+                      selectedParcel={selectedParcel}
+                      onSelectParcel={handleSelectParcelPreset}
+                      onPitchChange={setHillsidePitchDeg}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    data-testid="site-photo-viewer"
+                    className="aspect-[16/10] sm:aspect-auto sm:h-[520px] w-full relative bg-[#0E0F10] overflow-hidden"
+                  >
+                    <img
+                      src={sitePhoto.src}
+                      alt={sitePhoto.alt}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-5 pt-12 pb-5 text-white">
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div className="max-w-xl">
+                          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D9A77A] font-semibold">
+                            {selectedParcel.name} · {selectedParcel.parish} · {selectedParcel.elevationFt.toLocaleString()} ft elev
+                          </p>
+                          <h2 className="font-display text-lg sm:text-xl font-semibold text-white mt-0.5">
+                            {sitePhoto.title}
+                          </h2>
+                          <p className="text-xs text-[#E3E5E2] mt-1 leading-relaxed">
+                            {sitePhoto.note}
+                          </p>
+                        </div>
+                        <div className="rounded-2xl bg-[#0E0F10]/85 border border-white/15 backdrop-blur-md px-3.5 py-2 font-mono text-[11px] tabular-nums">
+                          <span className="text-[#C4C7C5]">Slope {hillsidePitchDeg}° · </span>
+                          <span className={siteCheck.slopeStatus === 'PASS' ? 'text-[#5BB974] font-semibold' : 'text-[#F6ABA6] font-semibold'}>
+                            {siteCheck.slopeStatus}
+                          </span>
+                          <span className="text-[#C4C7C5]"> · {FLOOR_LABELS[config.floorType]}</span>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </div>
             );
           })()}
@@ -1079,28 +1219,30 @@ export function HouseBuilderWorkspace({
               </p>
             </div>
 
-            {/* Google Carbon Capsule Step Switcher */}
+            {/* Google Carbon Capsule 5-Step Switcher */}
             <div className="px-4 pt-3.5 pb-2 bg-[#FFFFFF]">
               <div
-                className="grid grid-cols-4 p-1 rounded-full bg-[#EFF1EE] border border-[#E3E5E2]"
+                className="grid grid-cols-5 p-1 rounded-full bg-[#EFF1EE] border border-[#E3E5E2]"
                 role="tablist"
                 aria-label="Configurator steps"
               >
                 {(
                   [
-                    ['baseline', '1. Base'],
-                    ['envelope', '2. Bays'],
-                    ['takeoff', '3. BOM'],
-                    ['export', '4. Site'],
+                    ['baseline', 'Base'],
+                    ['envelope', 'Bays'],
+                    ['finishes', 'Finish'],
+                    ['takeoff', 'BOM'],
+                    ['export', 'Site'],
                   ] as const
                 ).map(([tabId, label]) => (
                   <button
                     key={tabId}
                     type="button"
                     role="tab"
+                    data-testid={`inspector-tab-${tabId}`}
                     aria-selected={inspectorStep === tabId}
                     onClick={() => setInspectorStep(tabId)}
-                    className={`py-2 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                    className={`py-2 rounded-full text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                       inspectorStep === tabId
                         ? 'bg-[#131314] text-[#F2F3F1] font-semibold shadow-sm'
                         : 'text-[#5F6368] hover:text-[#131314]'
@@ -1609,6 +1751,204 @@ export function HouseBuilderWorkspace({
                 </>
               )}
 
+              {inspectorStep === 'finishes' && (
+                <div className="space-y-5" data-testid="inspector-finishes-panel">
+                  <div className="rounded-2xl bg-[#F7F8F7] border border-[#E3E5E2] px-3.5 py-2.5 text-[11px] text-[#5F6368] leading-relaxed">
+                    <span className="font-semibold text-[#131314]">Finish Disclosure: </span>
+                    Standard finishes match studio photography directly. Optional finishes use calibrated technical swatches and update pricing, quotes, and PDFs live.
+                  </div>
+
+                  {/* Exterior Cladding Finish */}
+                  <div className="space-y-2">
+                    <p className="font-mono text-[11px] text-[#5F6368]">Exterior Timber Finish</p>
+                    <div className="space-y-1.5">
+                      {EXTERIOR_FINISH_OPTIONS.map((opt) => {
+                        const active = activeCustomization.exteriorFinish === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`finish-ext-${opt.id}`}
+                            onClick={() => onUpdateCustomization?.({ exteriorFinish: opt.id })}
+                            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                                : 'bg-[#F7F8F7] text-[#131314] border-[#E3E5E2] hover:border-[#131314]/40'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className="w-6 h-6 rounded-full border border-black/15 shrink-0"
+                                style={{ backgroundColor: opt.swatchHex }}
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold truncate">{opt.label}</p>
+                                <p className={`text-[10px] truncate ${active ? 'text-[#C4C7C5]' : 'text-[#5F6368]'}`}>
+                                  {opt.visualBasis === 'photographic-standard' ? 'Photographic Standard' : 'Technical Swatch'}
+                                </p>
+                              </div>
+                            </div>
+                            <span className={`font-mono text-[10.5px] shrink-0 tabular-nums ${active ? 'text-[#D9A77A]' : 'text-[#5F6368]'}`}>
+                              {opt.unitPriceJmd === 0 ? 'Included' : `+${formatMoney(opt.unitPriceJmd, siteSettings)}/bay`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Roof Finish */}
+                  {!isOnePiece && (
+                    <div className="space-y-2 pt-3 border-t border-[#E3E5E2]">
+                      <p className="font-mono text-[11px] text-[#5F6368]">Roof Sheet Specification</p>
+                      <div className="space-y-1.5">
+                        {ROOF_FINISH_OPTIONS.map((opt) => {
+                          const active = activeCustomization.roofFinish === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`finish-roof-${opt.id}`}
+                              onClick={() => onUpdateCustomization?.({ roofFinish: opt.id })}
+                              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                                  : 'bg-[#F7F8F7] text-[#131314] border-[#E3E5E2] hover:border-[#131314]/40'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className="w-6 h-6 rounded-full border border-black/15 shrink-0"
+                                  style={{ backgroundColor: opt.swatchHex }}
+                                  aria-hidden="true"
+                                />
+                                <p className="text-xs font-semibold truncate">{opt.label}</p>
+                              </div>
+                              <span className={`font-mono text-[10.5px] shrink-0 tabular-nums ${active ? 'text-[#D9A77A]' : 'text-[#5F6368]'}`}>
+                                {opt.unitPriceJmd === 0 ? 'Included' : `+${formatMoney(opt.unitPriceJmd, siteSettings)}/rf`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Interior Wall & Floor Finishes (Enclosed Residences Only) */}
+                  {!isOnePiece && !isFrontOnly && (
+                    <>
+                      <div className="space-y-2 pt-3 border-t border-[#E3E5E2]">
+                        <p className="font-mono text-[11px] text-[#5F6368]">Interior Wall Liner</p>
+                        <div className="grid grid-cols-1 gap-1.5">
+                          {INTERIOR_WALL_FINISH_OPTIONS.map((opt) => {
+                            const active = activeCustomization.interiorWallFinish === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onUpdateCustomization?.({ interiorWallFinish: opt.id })}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border text-left transition-all cursor-pointer ${
+                                  active
+                                    ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                                    : 'bg-[#F7F8F7] text-[#131314] border-[#E3E5E2] hover:border-[#131314]/40'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-2 text-xs font-medium truncate">
+                                  <span className="w-4 h-4 rounded-full border border-black/15 shrink-0" style={{ backgroundColor: opt.swatchHex }} />
+                                  {opt.label}
+                                </span>
+                                <span className="font-mono text-[10px] shrink-0 tabular-nums opacity-80">
+                                  {opt.unitPriceJmd === 0 ? 'Std' : `+${formatMoney(opt.unitPriceJmd, siteSettings)}/bay`}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-3 border-t border-[#E3E5E2]">
+                        <p className="font-mono text-[11px] text-[#5F6368]">Interior Flooring</p>
+                        <div className="grid grid-cols-1 gap-1.5">
+                          {INTERIOR_FLOOR_FINISH_OPTIONS.map((opt) => {
+                            const active = activeCustomization.interiorFloorFinish === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onUpdateCustomization?.({ interiorFloorFinish: opt.id })}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border text-left transition-all cursor-pointer ${
+                                  active
+                                    ? 'bg-[#131314] text-[#F2F3F1] border-[#131314]'
+                                    : 'bg-[#F7F8F7] text-[#131314] border-[#E3E5E2] hover:border-[#131314]/40'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-2 text-xs font-medium truncate">
+                                  <span className="w-4 h-4 rounded-full border border-black/15 shrink-0" style={{ backgroundColor: opt.swatchHex }} />
+                                  {opt.label}
+                                </span>
+                                <span className="font-mono text-[10px] shrink-0 tabular-nums opacity-80">
+                                  {opt.unitPriceJmd === 0 ? 'Std' : `+${formatMoney(opt.unitPriceJmd, siteSettings)}/sf`}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* Interior Fit-Out Upgrades */}
+                  <div className="space-y-2 pt-3 border-t border-[#E3E5E2]">
+                    <div className="flex items-center justify-between">
+                      <p className="font-mono text-[11px] text-[#5F6368]">Interior Fit-Out Upgrades</p>
+                      <span className="font-mono text-[10px] font-semibold text-[#8F5B30] tabular-nums">
+                        {metrics.customizationSubtotalJmd > 0
+                          ? `+${formatMoney(metrics.customizationSubtotalJmd, siteSettings)}`
+                          : 'Standard'}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {UPGRADE_OPTIONS.map((upg) => {
+                        const elig = isUpgradeEligibleForModel(upg.id, config.presetId, metrics.footprintSqFt);
+                        const checked = activeCustomization.upgrades.includes(upg.id);
+                        return (
+                          <label
+                            key={upg.id}
+                            className={`flex items-start justify-between gap-2.5 p-3 rounded-2xl border text-xs transition-colors ${
+                              !elig.eligible
+                                ? 'bg-[#F7F8F7] border-[#E3E5E2] opacity-55 cursor-not-allowed'
+                                : checked
+                                  ? 'bg-[#131314] text-[#F2F3F1] border-[#131314] cursor-pointer'
+                                  : 'bg-[#FFFFFF] border-[#E3E5E2] hover:border-[#131314]/40 cursor-pointer'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={!elig.eligible}
+                                onChange={() => handleToggleUpgrade(upg.id)}
+                                className="mt-0.5 accent-[#8F5B30]"
+                              />
+                              <div className="min-w-0">
+                                <span className="block font-semibold">{upg.label}</span>
+                                <span className={`block text-[10.5px] leading-snug mt-0.5 ${checked ? 'text-[#C4C7C5]' : 'text-[#5F6368]'}`}>
+                                  {elig.eligible ? upg.shortSpec : elig.reason}
+                                </span>
+                              </div>
+                            </div>
+                            <span className={`font-mono text-[10.5px] font-semibold shrink-0 tabular-nums ${checked ? 'text-[#D9A77A]' : 'text-[#131314]'}`}>
+                              +{formatMoney(upg.priceJmd, siteSettings)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {inspectorStep === 'takeoff' && (
                 <>
                   {/* Tonal Material Takeoff Cards */}
@@ -1840,13 +2180,24 @@ export function HouseBuilderWorkspace({
 
           {/* Primary Google Carbon Footer Actions */}
           <div className="p-4 border-t border-[#E3E5E2] bg-[#EFF1EE] space-y-2.5">
-            <button
-              type="button"
-              onClick={onRequestBuild}
-              className="w-full py-3 px-4 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] transition-colors cursor-pointer"
-            >
-              Submit Requisition Request ({siteSettings.currencyCode} · No Card)
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="studio-request-quote-btn"
+                onClick={() => onRequestBuild('quote')}
+                className="py-3 px-3 rounded-full text-xs font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Request Quote
+              </button>
+              <button
+                type="button"
+                data-testid="studio-reserve-slot-btn"
+                onClick={() => onRequestBuild('reserve')}
+                className="py-3 px-3 rounded-full text-xs font-semibold bg-[#8F5B30] text-white hover:bg-[#7A4D27] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Reserve Mill Slot
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-2.5">
               {isStaff && onSendToFactory ? (
                 <button
@@ -1860,11 +2211,12 @@ export function HouseBuilderWorkspace({
               ) : (
                 <button
                   type="button"
-                  onClick={handleDownloadPdf}
+                  data-testid="studio-download-pdf-btn"
+                  onClick={() => void handleDownloadPdf()}
                   className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full text-xs font-medium bg-[#FFFFFF] border border-[#D6D9D5] text-[#131314] hover:bg-[#E4E7E3] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                  Download PDF
+                  PDF Proposal
                 </button>
               )}
               <button
@@ -1888,6 +2240,17 @@ export function HouseBuilderWorkspace({
             </button>
           </div>
         </div>
+        )}
+      </div>
+
+      {/* Collapsible Payment Milestones & Illustrative Financing Estimator */}
+      <div ref={paymentAnchorRef} className="scroll-mt-24">
+        {showPaymentEstimator && (
+          <PaymentFinancingEstimator
+            purchasePriceJmd={metrics.grandTotalJmd}
+            modelLabel={`${activePreset.name} (${metrics.totalCassettes} ${metrics.totalCassettes === 1 ? 'cassette' : 'cassettes'})`}
+            siteSettings={siteSettings}
+          />
         )}
       </div>
 

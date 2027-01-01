@@ -56,6 +56,78 @@ export interface SavedProject {
   updatedAt: string;
 }
 
+export interface QuotationRecord {
+  id: string;
+  userId: number | null;
+  clientName: string;
+  email: string;
+  parish: string;
+  presetId: string;
+  modelName: string;
+  cassetteCount: number;
+  config: ConfigState | null;
+  bom: { label: string; quantity: number; unitPriceJmd: number; subtotalJmd: number; category: string }[];
+  milestones: { id: string; label: string; percentage: number; amountJmd: number; amountDisplay: number }[];
+  currencyCode: string;
+  subtotalJmd: number;
+  customizationJmd: number;
+  allowancesJmd: number;
+  taxJmd: number;
+  grandTotalJmd: number;
+  status: string;
+  validUntil: string;
+  termsText: string;
+  notes: string;
+  staffNotes: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProductionSlotAvailability {
+  windowId: string;
+  label: string;
+  totalCapacity: number;
+  bookedCount: number;
+  remainingSlots: number;
+  eligible: boolean;
+}
+
+export interface ReservationRecord {
+  id: string;
+  quotationId: string | null;
+  userId: number | null;
+  clientName: string;
+  email: string;
+  parish: string;
+  presetId: string;
+  modelName: string;
+  cassetteCount: number;
+  productionWindow: string;
+  depositPct: number;
+  depositJmd: number;
+  grandTotalJmd: number;
+  config: ConfigState | null;
+  status: string;
+  cancellationPolicy: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MillQcRecord {
+  id: string;
+  orderId: string;
+  batchId: string;
+  checkpoint: string;
+  measuredValue: string;
+  status: string;
+  inspectorName: string;
+  inspectedAt: string;
+  notes: string;
+}
+
 export interface CustomerOrderSummary {
   id: string;
   createdAt: string;
@@ -614,5 +686,166 @@ export const api = {
       body: JSON.stringify({ backup }),
     });
     return parseJson<{ ok: boolean; restoredCounts: Record<string, number>; factory: FactoryApiPayload }>(res);
+  },
+
+  // ==================== QUOTATIONS, RESERVATIONS, QC & ELEVATION ====================
+
+  async createQuotation(payload: {
+    clientName: string;
+    email: string;
+    parish: string;
+    currencyCode: string;
+    config: ConfigState;
+    notes?: string;
+  }): Promise<{ quotation: QuotationRecord }> {
+    const res = await apiFetch('/api/quotations', {
+      method: 'POST',
+      headers: authHeaders(null),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ quotation: QuotationRecord }>(res);
+  },
+
+  async lookupQuotation(id: string, email: string): Promise<{ quotation: QuotationRecord }> {
+    const q = new URLSearchParams({ id: id.trim(), email: email.trim() });
+    const res = await apiFetch(`/api/quotations/lookup?${q.toString()}`);
+    return parseJson<{ quotation: QuotationRecord }>(res);
+  },
+
+  async listCustomerQuotations(token: string | null): Promise<{ quotations: QuotationRecord[] }> {
+    const res = await apiFetch('/api/customer/quotations', {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ quotations: QuotationRecord[] }>(res);
+  },
+
+  async getReservationAvailability(): Promise<{
+    slots: ProductionSlotAvailability[];
+    cancellationPolicy: string;
+    depositPct: number;
+  }> {
+    const res = await apiFetch('/api/reservations/availability');
+    return parseJson<{
+      slots: ProductionSlotAvailability[];
+      cancellationPolicy: string;
+      depositPct: number;
+    }>(res);
+  },
+
+  async createReservation(payload: {
+    clientName: string;
+    email: string;
+    parish: string;
+    productionWindow: string;
+    quotationId?: string | null;
+    config: ConfigState;
+    notes?: string;
+  }): Promise<{ reservation: ReservationRecord }> {
+    const res = await apiFetch('/api/reservations', {
+      method: 'POST',
+      headers: authHeaders(null),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ reservation: ReservationRecord }>(res);
+  },
+
+  async listCustomerReservations(token: string | null): Promise<{ reservations: ReservationRecord[] }> {
+    const res = await apiFetch('/api/customer/reservations', {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ reservations: ReservationRecord[] }>(res);
+  },
+
+  async getOrderQcRecords(orderId: string, email: string): Promise<{ records: MillQcRecord[] }> {
+    const q = new URLSearchParams({ email: email.trim() });
+    const res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/qc?${q.toString()}`);
+    return parseJson<{ records: MillQcRecord[] }>(res);
+  },
+
+  async lookupSiteElevation(lat: number, lng: number): Promise<{
+    source: string;
+    available: boolean;
+    highElevationFt?: number;
+    lowElevationFt?: number;
+    elevationRunFt?: number;
+    note: string;
+  }> {
+    const q = new URLSearchParams({ lat: String(lat), lng: String(lng) });
+    const res = await apiFetch(`/api/site/elevation?${q.toString()}`);
+    return parseJson<{
+      source: string;
+      available: boolean;
+      highElevationFt?: number;
+      lowElevationFt?: number;
+      elevationRunFt?: number;
+      note: string;
+    }>(res);
+  },
+
+  async listStaffQuotations(token: string | null): Promise<{ quotations: QuotationRecord[] }> {
+    const res = await apiFetch('/api/staff/quotations', {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ quotations: QuotationRecord[] }>(res);
+  },
+
+  async updateStaffQuotation(
+    token: string | null,
+    id: string,
+    payload: { status?: string; staffNotes?: string },
+  ): Promise<{ quotation: QuotationRecord }> {
+    const res = await apiFetch(`/api/staff/quotations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: authHeaders(token),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ quotation: QuotationRecord }>(res);
+  },
+
+  async listStaffReservations(token: string | null): Promise<{ reservations: ReservationRecord[] }> {
+    const res = await apiFetch('/api/staff/reservations', {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ reservations: ReservationRecord[] }>(res);
+  },
+
+  async updateStaffReservation(
+    token: string | null,
+    id: string,
+    payload: { status: string },
+  ): Promise<{ reservation: ReservationRecord }> {
+    const res = await apiFetch(`/api/staff/reservations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: authHeaders(token),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ reservation: ReservationRecord }>(res);
+  },
+
+  async listStaffQcRecords(token: string | null, orderId?: string): Promise<{ records: MillQcRecord[] }> {
+    const suffix = orderId ? `?orderId=${encodeURIComponent(orderId)}` : '';
+    const res = await apiFetch(`/api/staff/qc-records${suffix}`, {
+      headers: authHeaders(token),
+    });
+    return parseJson<{ records: MillQcRecord[] }>(res);
+  },
+
+  async createStaffQcRecord(
+    token: string | null,
+    payload: {
+      orderId: string;
+      batchId?: string;
+      checkpoint: string;
+      measuredValue?: string;
+      status: string;
+      notes?: string;
+    },
+  ): Promise<{ record: MillQcRecord }> {
+    const res = await apiFetch('/api/staff/qc-records', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify(payload),
+    });
+    return parseJson<{ record: MillQcRecord }>(res);
   },
 };

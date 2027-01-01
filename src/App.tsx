@@ -72,10 +72,17 @@ import {
   CustomerUser,
   DatabaseBackupSnapshot,
   FactoryApiPayload,
+  QuotationRecord,
+  ReservationRecord,
   SavedProject,
   StaffRole,
   StaffUser,
 } from './lib/apiClient';
+import {
+  CustomizationSelection,
+  DEFAULT_CUSTOMIZATION,
+  sanitizeCustomizationForModel,
+} from './lib/customizationCatalog';
 import { MonographHome } from './components/MonographHome';
 import type { StaffSectionTab } from './components/FactoryWorkspace';
 import { CassetteEmblemIcon } from './components/BrandIcons';
@@ -268,6 +275,7 @@ export function App() {
   // Request Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState<'house' | 'cassettes'>('house');
+  const [drawerActionTab, setDrawerActionTab] = useState<'quote' | 'reserve' | 'order'>('quote');
   const [lastOrderRef, setLastOrderRef] = useState<{ id: string; email: string } | null>(null);
 
   // Staff Authentication & SQL Factory State (in-memory token + HttpOnly cookie persistence)
@@ -286,6 +294,8 @@ export function App() {
   const [customerAuthLoading, setCustomerAuthLoading] = useState<boolean>(true);
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>([]);
   const [customerOrders, setCustomerOrders] = useState<CustomerOrderSummary[]>([]);
+  const [customerQuotations, setCustomerQuotations] = useState<QuotationRecord[]>([]);
+  const [customerReservations, setCustomerReservations] = useState<ReservationRecord[]>([]);
   const [projectsLoading, setProjectsLoading] = useState<boolean>(false);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
@@ -339,12 +349,16 @@ export function App() {
   const loadCustomerWorkspaceData = useCallback(async (token: string | null) => {
     setProjectsLoading(true);
     try {
-      const [projRes, ordRes] = await Promise.all([
+      const [projRes, ordRes, quoteRes, resRes] = await Promise.all([
         api.listProjects(token),
         api.listCustomerOrders(token),
+        api.listCustomerQuotations(token).catch(() => ({ quotations: [] })),
+        api.listCustomerReservations(token).catch(() => ({ reservations: [] })),
       ]);
       setSavedProjects(projRes.projects);
       setCustomerOrders(ordRes.orders);
+      setCustomerQuotations(quoteRes.quotations);
+      setCustomerReservations(resRes.reservations);
     } catch {
       // ignore if session expired
     } finally {
@@ -385,6 +399,8 @@ export function App() {
           setCustomerUser(null);
           setSavedProjects([]);
           setCustomerOrders([]);
+          setCustomerQuotations([]);
+          setCustomerReservations([]);
         }
       } catch {
         // ignore transient startup check failure
@@ -705,6 +721,21 @@ export function App() {
     }));
   };
 
+  const handleUpdateCustomization = (patch: Partial<CustomizationSelection>) => {
+    setConfig((prev) => {
+      const prevMetrics = computeHouseMetrics(prev);
+      const merged: CustomizationSelection = {
+        ...(prev.customization ?? DEFAULT_CUSTOMIZATION),
+        ...patch,
+      };
+      const clean = sanitizeCustomizationForModel(merged, prev.presetId, prevMetrics.footprintSqFt);
+      return {
+        ...prev,
+        customization: clean,
+      };
+    });
+  };
+
   // --- Cassette Bag Handlers ---
   const handleAdjustBag = (code: PieceCode, delta: number) => {
     setPieceBag((prev) => ({
@@ -802,6 +833,8 @@ export function App() {
     setCustomerUser(null);
     setSavedProjects([]);
     setCustomerOrders([]);
+    setCustomerQuotations([]);
+    setCustomerReservations([]);
     setActiveProjectId(null);
   };
 
@@ -851,6 +884,16 @@ export function App() {
     setConfigRaw(project.config);
     setActiveProjectId(project.id);
     setDrawerMode('house');
+    setDrawerActionTab('quote');
+    setDrawerOpen(true);
+  };
+
+  const handleOpenHouseCommercialDrawer = (tab: 'quote' | 'reserve' | 'order' = 'quote', presetId?: PresetId) => {
+    if (presetId) {
+      handleSelectPreset(presetId);
+    }
+    setDrawerMode('house');
+    setDrawerActionTab(tab);
     setDrawerOpen(true);
   };
 
@@ -1071,6 +1114,22 @@ export function App() {
               onFetchSystemHealth={() => api.getSystemHealth(staffToken)}
               onDownloadBackup={() => api.downloadBackup(staffToken)}
               onRestoreBackup={handleRestoreBackup}
+              onFetchStaffQuotations={async () => (await api.listStaffQuotations(staffToken)).quotations}
+              onUpdateStaffQuotation={async (id, patch) =>
+                (await api.updateStaffQuotation(staffToken, id, patch)).quotation
+              }
+              onFetchStaffReservations={async () =>
+                (await api.listStaffReservations(staffToken)).reservations
+              }
+              onUpdateStaffReservation={async (id, status) =>
+                (await api.updateStaffReservation(staffToken, id, { status })).reservation
+              }
+              onFetchStaffQcRecords={async (orderId) =>
+                (await api.listStaffQcRecords(staffToken, orderId)).records
+              }
+              onCreateStaffQcRecord={async (payload) =>
+                (await api.createStaffQcRecord(staffToken, payload)).record
+              }
             />
             </Suspense>
           ) : null}
@@ -1249,6 +1308,7 @@ export function App() {
               if (presetId) handleSelectPreset(presetId);
               navigateCustomer('builder');
             }}
+            onRequestQuote={(presetId) => handleOpenHouseCommercialDrawer('quote', presetId)}
             onOpenCatalogue={(code) => {
               if (code) setHighlightedCassette(code);
               navigateCustomer('catalogue');
@@ -1265,6 +1325,8 @@ export function App() {
             customerAuthLoading={customerAuthLoading}
             projects={savedProjects}
             orders={customerOrders}
+            quotations={customerQuotations}
+            reservations={customerReservations}
             projectsLoading={projectsLoading}
             activeProjectId={activeProjectId}
             currentConfig={config}
@@ -1335,10 +1397,8 @@ export function App() {
             onClickFloorBay={handleClickFloorBay}
             onSetFloorBay={handleSetFloorBay}
             onToggleAllowance={handleToggleAllowance}
-            onRequestBuild={() => {
-              setDrawerMode('house');
-              setDrawerOpen(true);
-            }}
+            onUpdateCustomization={handleUpdateCustomization}
+            onRequestBuild={(tab = 'order') => handleOpenHouseCommercialDrawer(tab)}
             isStaff={Boolean(staffUser && staffUser.role !== 'setup')}
             siteSettings={effectiveSiteSettings}
             canUndo={configHistory.past.length > 0}
@@ -1478,19 +1538,26 @@ export function App() {
         </Suspense>
       )}
 
-      {/* Request-Only Requisition Drawer */}
+      {/* Request-Only Requisition, Formal Quote & Slot Reservation Drawer */}
       {drawerOpen && (
         <Suspense fallback={null}>
           <RequestDrawer
             isOpen={drawerOpen}
             mode={drawerMode}
+            initialActionTab={drawerActionTab}
             config={config}
             metrics={metrics}
             pieceBag={pieceBag}
             selectedParcel={selectedParcel}
             siteSettings={effectiveSiteSettings}
+            customerUser={customerUser}
             onClose={() => setDrawerOpen(false)}
             onSubmitOrder={handleSubmitOrder}
+            onCommercialRecordCreated={() => {
+              if (customerUser) {
+                void loadCustomerWorkspaceData(customerToken);
+              }
+            }}
             onTrackOrder={(orderId, email) => {
               setLastOrderRef({ id: orderId, email });
               setDrawerOpen(false);

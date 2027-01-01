@@ -1,55 +1,27 @@
-# Deployment Log — Modular Cassette Studio
+# DEPLOYMENT & RUNTIME VERIFICATION LOG
 
-## Release Entry: 2027-01-01 (Production Readiness Build)
+## 1. Runtime & Build Environment
 
-- **Target Runtime**: Node.js + Express (`tsx server.ts`) serving Vite-compiled SPA (`dist/`) on Port `3000`
-- **Build Command**: `npm run build` (`vite build`) — **SUCCEEDED**
-- **Type Check Command**: `npm run lint` (`tsc --noEmit`) — **SUCCEEDED (0 errors)**
-- **Start Script**: `NODE_ENV=production tsx server.ts` (`package.json`)
-- **Workspace Version**: Verified workspace snapshot `/app/applet` (no `.git` repository initialized in workspace)
-- **Environment URLs**:
-  - Local Preview Runtime: `http://localhost:3000`
-  - Dev App URL: `https://ais-dev-g5dgtzxvbmshtvxod3aefy-121607330570.us-east1.run.app`
-  - Shared App URL: `https://ais-pre-g5dgtzxvbmshtvxod3aefy-121607330570.us-east1.run.app`
+- **Runtime Entry:** Express 4 (`server.ts`) serving both `/api/*` routes and Vite frontend assets on port `3000`.
+- **Database Support:** Automatic dual-dialect SQL adapter (`server/db.ts`) supporting SQLite 3 (`better-sqlite3`) locally and PostgreSQL 16 (`pg`, with configurable `DATABASE_SSL`) in production.
+- **Newly Provisioned SQL Tables (Idempotent `CREATE TABLE IF NOT EXISTS`):**
+  - `quotations`
+  - `reservations`
+  - `mill_qc_records`
+- **Production Build Verification:**
+  - `npm run build` succeeded cleanly (`dist/assets/index-BKXvgcfC.js`: `276,641 bytes`).
+  - `npm run lint` (`tsc --noEmit`) passed with `0` errors.
+  - `npm run env:check` passed (`render.yaml` Blueprint 21/21 setup keys synced with `.env.example`).
 
----
+## 2. Live Server Restart & Post-Restart Verification
 
-## Compiled Build Artifacts (`dist/assets/`)
-- **Total `dist/` Size**: `118 MB` (includes verified image assets + `aistudio` static folder)
-- **Active `public/assets/images/` Size**: `22 MB` (reduced after removing 18 dead/superseded image files)
-- **Key Split Chunks**:
-  - `index-ypa06HiV.js` (`232 KB`) + `index-BNShv5aG.css` (`101 KB`)
-  - `HouseBuilderWorkspace-tdmjVOUM.js` (`273 KB`)
-  - `FactoryWorkspace-K0FWZ193.js` (`203 KB`)
-  - `BooksAndFounderWorkspace-BasQui7Z.js` (`66 KB`)
-  - `ArchitectGuideWorkspace-Bws2oFUC.js` (`56 KB`)
-  - `CustomerDashboardWorkspace-MjWzUv6V.js` (`38 KB`)
-  - `CatalogueIndexWorkspace-O4zVcRH-.js` (`35 KB`)
-  - `vendor-react-Cnp0n5Ly.js` (`534 KB`)
+- **Server Restart:** Executed `restart_dev_server` cleanly after build completion.
+- **Live Liveness Probe (`GET /api/health`):** `200 OK`, SQL adapter connected, zero startup errors.
+- **Post-Restart Multi-Device E2E (`npm run test:e2e`):** Exited `0` across Desktop, Tablet, and Mobile with `0` console errors, `0` failed requests, `0` broken images, and `0px` horizontal overflow.
 
----
+## 3. Security Controls Verified in Production Path
 
-## Post-Restart Live Verification
-- **Dev Server Restart**: Executed via platform `restart_dev_server` — **SUCCEEDED**
-- **Live `/api/health` Response**:
-  ```json
-  {
-    "ok": true,
-    "status": "ready",
-    "dbConnected": true,
-    "dialect": "sqlite",
-    "dbPingMs": 1,
-    "uptimeSec": 36,
-    "memoryMb": 408,
-    "timestamp": "2027-01-01T14:03:34.424Z"
-  }
-  ```
-- **Live Route & Viewport Smoke Verification (`scripts/e2e-verify.mjs`)**:
-  - Desktop (`1440×900`): `/`, `/dashboard`, `/studio`, `/cassettes`, `/staff` — **ALL PASS**
-  - Tablet (`768×1024`): `/`, `/studio`, `/cassettes`, `/dashboard` — **ALL PASS**
-  - Mobile (`390×844`): `/`, `/studio`, `/cassettes`, `/dashboard` — **ALL PASS**
-  - Runtime Console Errors: `0`
-  - Failed Network Requests: `0`
-  - Broken Images: `0`
-- **Database Preservation**: Zero destructive migrations executed; all existing customer tables (`users`, `sessions`, `customer_projects`, `orders`, `factory_batches`, `inventory_items`, `messages`, `materials`, `audit_logs`, `factory_settings`) preserved intact.
-- **Rollback Plan**: Restore prior database state via `POST /api/admin/restore` using a SHA-256 verified JSON snapshot exported from `GET /api/admin/backup` (which executes atomically inside a SQL transaction while preserving operator `users`/`sessions`).
+1. **Authoritative Server-Side Pricing:** Orders, formal quotations (`POST /api/quotations`), and slot reservations (`POST /api/reservations`) recompute cassette counts, customization pricing, and JMD totals strictly on the server from validated `ConfigState` payloads.
+2. **Session, CSRF & Anti-Enumeration Protection:** `HttpOnly` cookie sessions with zero browser token storage, same-origin / `X-Requested-With` CSRF enforcement, and anti-enumeration email verification on order lookup, quotation lookup, and QC record retrieval.
+3. **SSRF-Safe Terrain Lookup:** `GET /api/site/elevation` enforces strict Jamaica geographic coordinate bounds (`17.65–18.60°N`, `78.45–76.10°W`) and only contacts the hardcoded public Open-Elevation SRTM endpoint with a strict timeout.
+4. **Transactional Capacity & Audit Logging:** Production slot reservations execute under advisory/transactional locking to prevent overbooking or duplicate window claims, and all commercial mutations write to the immutable SQL `audit_logs` table.

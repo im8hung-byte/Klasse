@@ -1,5 +1,10 @@
 import { PIECE_CATALOGUE, PieceCode, PresetId } from './cassetteMath';
 import { CurrencyCode, getCurrencyDefinition } from './currency';
+import {
+  DEFAULT_PAYMENT_MILESTONES,
+  normalizeMilestonesTo100,
+  PaymentMilestoneStage,
+} from './financingEngine';
 
 export interface SiteSettings {
   brandName: string;
@@ -23,6 +28,8 @@ export interface SiteSettings {
   piecePrices: Record<PieceCode, number>;
   presetReferencePrices: Record<'mini' | 'front' | 'hall' | 'base', number>;
   setupCompleted: boolean;
+  commercialUsdRate?: number | null;
+  paymentMilestones?: PaymentMilestoneStage[];
 }
 
 export const DEFAULT_PIECE_PRICES: Record<PieceCode, number> = {
@@ -229,6 +236,30 @@ export function sanitizeSiteSettings(
     piecePrices,
     presetReferencePrices,
     setupCompleted,
+    commercialUsdRate:
+      src.commercialUsdRate === null || src.commercialUsdRate === ''
+        ? null
+        : typeof src.commercialUsdRate === 'number' &&
+            Number.isFinite(src.commercialUsdRate) &&
+            src.commercialUsdRate >= 100 &&
+            src.commercialUsdRate <= 300
+          ? Math.round(src.commercialUsdRate * 100) / 100
+          : base.commercialUsdRate ?? null,
+    paymentMilestones: Array.isArray(src.paymentMilestones) && src.paymentMilestones.length >= 2
+      ? normalizeMilestonesTo100(
+          src.paymentMilestones
+            .slice(0, 8)
+            .map((m, idx) => {
+              const obj = (m && typeof m === 'object' ? m : {}) as Record<string, unknown>;
+              return {
+                id: cleanText(obj.id, `stage-${idx + 1}`, 40),
+                label: cleanText(obj.label, `Stage ${idx + 1}`, 80),
+                percentage: Number(obj.percentage) || 0,
+                trigger: cleanText(obj.trigger, 'Milestone stage', 160),
+              };
+            }),
+        )
+      : base.paymentMilestones ?? DEFAULT_PAYMENT_MILESTONES.map((s) => ({ ...s })),
   };
 }
 
