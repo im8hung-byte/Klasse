@@ -134,8 +134,8 @@ export const PANORAMA_HORIZON_CROPS: Record<'frontDay' | 'frontDusk' | 'rearDay'
     equirectBottomV: 0.56,
   },
   rearDay: {
-    src: '/assets/images/base_rear_9bay_mtn_true_1798761361965.jpg',
-    topCropFraction: 0.378, // 0..290px of 768px — strictly above rear roof ridge (y~305px)
+    src: '/assets/images/base_rear_9bay_cad_v2.jpg',
+    topCropFraction: 0.378, // 0..290px of 768px — strictly above rear roof ridge
     equirectBottomV: 0.56,
   },
 };

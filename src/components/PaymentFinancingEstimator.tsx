@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Calculator, Info } from 'lucide-react';
 import {
   adjustDepositMilestone,
@@ -32,6 +32,10 @@ export function PaymentFinancingEstimator({
   const [frequency, setFrequency] = useState<PaymentFrequency>('monthly');
 
   const activePriceJmd = customPriceJmd ?? purchasePriceJmd;
+
+  useEffect(() => {
+    setCustomPriceJmd(null);
+  }, [purchasePriceJmd]);
 
   const adjustedStages = useMemo(
     () =>
@@ -136,9 +140,20 @@ export function PaymentFinancingEstimator({
       {/* Interactive Controls */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div>
-          <label htmlFor="fin-price" className="block font-mono text-[10px] text-[#5E6063] mb-1">
-            Purchase Price (Base JMD)
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label htmlFor="fin-price" className="block font-mono text-[10px] text-[#5E6063]">
+              Purchase Price (Base JMD)
+            </label>
+            {customPriceJmd !== null && (
+              <button
+                type="button"
+                onClick={() => setCustomPriceJmd(null)}
+                className="font-mono text-[10px] text-[#8F5B30] hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
           <input
             id="fin-price"
             type="number"

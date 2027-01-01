@@ -182,7 +182,7 @@ export function FactoryWorkspace({
   const [qcOrderId, setQcOrderId] = useState<string>(factoryState.orders[0]?.id ?? '');
   const [qcCheckpoint, setQcCheckpoint] = useState('CNC Dado Groove Tolerance');
   const [qcMeasured, setQcMeasured] = useState('0.502 in (±0.015)');
-  const [qcStatus, setQcStatus] = useState<'Pass' | 'Rework' | 'Hold'>('Pass');
+  const [qcStatus, setQcStatus] = useState<'Passed' | 'Hold — Rework Required' | 'Pending'>('Passed');
   const [qcNotes, setQcNotes] = useState('');
 
   const [showNewWo, setShowNewWo] = useState(false);
@@ -1459,7 +1459,7 @@ export function FactoryWorkspace({
                           className={`font-semibold ${
                             r.status === 'Cancelled'
                               ? 'text-[#B3261E]'
-                              : r.status === 'Confirmed'
+                              : r.status.startsWith('Confirmed') || r.status === 'In Mill Production'
                                 ? 'text-[#1F6E43]'
                                 : 'text-[#8F5B30]'
                           }`}
@@ -1478,10 +1478,13 @@ export function FactoryWorkspace({
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <button
                             type="button"
-                            disabled={r.status === 'Confirmed'}
+                            disabled={r.status.startsWith('Confirmed') || r.status === 'In Mill Production'}
                             onClick={() =>
                               void runSafe(async () => {
-                                const updated = await onUpdateStaffReservation(r.id, 'Confirmed');
+                                const updated = await onUpdateStaffReservation(
+                                  r.id,
+                                  'Confirmed — Deposit Received',
+                                );
                                 setStaffReservations((prev) =>
                                   prev.map((item) => (item.id === r.id ? updated : item)),
                                 );
@@ -1600,12 +1603,14 @@ export function FactoryWorkspace({
                   <select
                     id="qc-status"
                     value={qcStatus}
-                    onChange={(e) => setQcStatus(e.target.value as 'Pass' | 'Rework' | 'Hold')}
+                    onChange={(e) =>
+                      setQcStatus(e.target.value as 'Passed' | 'Hold — Rework Required' | 'Pending')
+                    }
                     className={FIELD_CLASS}
                   >
-                    <option value="Pass">Pass</option>
-                    <option value="Rework">Rework</option>
-                    <option value="Hold">Hold</option>
+                    <option value="Passed">Passed</option>
+                    <option value="Hold — Rework Required">Hold — Rework Required</option>
+                    <option value="Pending">Pending</option>
                   </select>
                 </div>
                 <div className="md:col-span-2">
@@ -1653,9 +1658,9 @@ export function FactoryWorkspace({
                       <td className="py-2.5 px-3 font-mono font-semibold">
                         <span
                           className={
-                            qc.status === 'Pass'
+                            qc.status.startsWith('Pass')
                               ? 'text-[#1F6E43]'
-                              : qc.status === 'Hold'
+                              : qc.status.startsWith('Hold')
                                 ? 'text-[#B3261E]'
                                 : 'text-[#8F5B30]'
                           }
@@ -1958,7 +1963,8 @@ export function FactoryWorkspace({
                     {systemHealth.counts.projects} Projects · {systemHealth.counts.orders} Orders
                   </p>
                   <p className="font-mono text-[11px] text-[#5F6368] tabular-nums">
-                    {systemHealth.counts.users} Users · {systemHealth.counts.materials} Materials · {systemHealth.counts.batches} Batches
+                    {systemHealth.counts.quotations ?? 0} Quotes · {systemHealth.counts.reservations ?? 0} Slots ·{' '}
+                    {systemHealth.counts.qcRecords ?? 0} QC · {systemHealth.counts.users} Users
                   </p>
                 </div>
                 <div className="rounded-[22px] bg-[#131314] text-[#F2F3F1] p-4 space-y-1">

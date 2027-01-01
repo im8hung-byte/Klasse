@@ -746,7 +746,7 @@ test('customer auth (HttpOnly cookies), SQL saved projects CRUD, cross-user isol
       rowCounts: { customer_projects: number };
       tables: Record<string, unknown[]>;
     };
-    assert.equal(backupJson.schemaVersion, 1);
+    assert.equal(backupJson.schemaVersion, 2);
     assert.equal(backupJson.rowCounts.customer_projects, 1);
     assert.equal(backupJson.checksumSha256.length, 64);
 
@@ -1157,6 +1157,112 @@ test('HTTP integration: formal quotations, slot reservations with overbooking/du
     const qcList = (await qcCustomerOk.json()) as { records: { checkpoint: string; status: string }[] };
     assert.equal(qcList.records.length, 1);
     assert.equal(qcList.records[0].checkpoint, 'CNC Dado Groove Tolerance');
+    assert.equal(qcList.records[0].status, 'Passed');
+
+    // Verify QC Hold is NEVER silently coerced to Passed
+    const qcHoldRes = await fetch(`${baseUrl}/api/staff/qc-records`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: staffCookie,
+      },
+      body: JSON.stringify({
+        orderId: orderBody.orderId,
+        checkpoint: 'Edge-Bolt Bore Check',
+        measuredValue: '0.045 in',
+        status: 'Hold',
+        notes: 'Re-mill bore before Bay 04 sign-off.',
+      }),
+    });
+    assert.equal(qcHoldRes.status, 201);
+    const qcHoldBody = (await qcHoldRes.json()) as { record: { status: string } };
+    assert.equal(qcHoldBody.record.status, 'Hold — Rework Required');
+
+    // Verify invalid QC / quotation / reservation statuses return 400
+    const badQcRes = await fetch(`${baseUrl}/api/staff/qc-records`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: staffCookie },
+      body: JSON.stringify({ orderId: orderBody.orderId, checkpoint: 'Test', status: 'BogusStatus' }),
+    });
+    assert.equal(badQcRes.status, 400);
+
+    // Verify staff reservation Confirm Deposit updates status cleanly (not silent no-op)
+    const confirmRes = await fetch(
+      `${baseUrl}/api/staff/reservations/${encodeURIComponent(reserved.reservation.id)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: staffCookie },
+        body: JSON.stringify({ status: 'Confirmed' }),
+      },
+    );
+    assert.equal(confirmRes.status, 200);
+    const confirmBody = (await confirmRes.json()) as { reservation: { status: string } };
+    assert.equal(confirmBody.reservation.status, 'Confirmed — Deposit Received');
+
+    // Verify staff quotation "Converted to Order" persists cleanly
+    const convertRes = await fetch(
+      `${baseUrl}/api/staff/quotations/${encodeURIComponent(quoteData.quotation.id)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: staffCookie },
+        body: JSON.stringify({ status: 'Converted to Order' }),
+      },
+    );
+    assert.equal(convertRes.status, 200);
+    const convertBody = (await convertRes.json()) as { quotation: { status: string } };
+    assert.equal(convertBody.quotation.status, 'Converted to Order');
+
+    // Verify transactional emails were queued in email_outbox for quotation & reservation
+    const outboxRows = await db.query<{ template: string }>(
+      'SELECT template FROM email_outbox',
+    );
+    assert.ok(outboxRows.some((r) => r.template === 'quotation-confirmation'));
+    assert.ok(outboxRows.some((r) => r.template === 'reservation-confirmation'));
+
+    // Verify backup & restore round-trip preserves quotations, reservations, and mill_qc_records
+    const backupRes2 = await fetch(`${baseUrl}/api/admin/backup`, {
+      headers: { Cookie: staffCookie },
+    });
+    assert.equal(backupRes2.status, 200);
+    const backupV2 = (await backupRes2.json()) as {
+      schemaVersion: number;
+      rowCounts: { quotations: number; reservations: number; mill_qc_records: number };
+      checksumSha256: string;
+    };
+    assert.equal(backupV2.schemaVersion, 2);
+    assert.equal(backupV2.rowCounts.quotations, 1);
+    assert.equal(backupV2.rowCounts.reservations, 1);
+    assert.equal(backupV2.rowCounts.mill_qc_records, 2);
+
+    // Wipe commercial tables directly, then restore from verified v2 backup
+    await db.run('DELETE FROM mill_qc_records');
+    await db.run('DELETE FROM reservations');
+    await db.run('DELETE FROM quotations');
+
+    const restoreV2Res = await fetch(`${baseUrl}/api/admin/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: staffCookie },
+      body: JSON.stringify({ backup: backupV2 }),
+    });
+    assert.equal(restoreV2Res.status, 200);
+    const restoredLookup = await fetch(
+      `${baseUrl}/api/quotations/lookup?id=${encodeURIComponent(quoteData.quotation.id)}&email=simone@ridge.jm`,
+    );
+    assert.equal(restoredLookup.status, 200);
+    const restoredQc = await fetch(
+      `${baseUrl}/api/orders/${encodeURIComponent(orderBody.orderId)}/qc?email=simone@ridge.jm`,
+    );
+    const restoredQcBody = (await restoredQc.json()) as { records: unknown[] };
+    assert.equal(restoredQcBody.records.length, 2);
+
+    // Verify health-details reports commercial table counts
+    const healthV2 = (await (
+      await fetch(`${baseUrl}/api/admin/health-details`, { headers: { Cookie: staffCookie } })
+    ).json()) as { counts: { quotations: number; reservations: number; qcRecords: number } };
+    assert.equal(healthV2.counts.quotations, 1);
+    assert.equal(healthV2.counts.reservations, 1);
+    assert.equal(healthV2.counts.qcRecords, 2);
 
     const qcWrongEmail = await fetch(
       `${baseUrl}/api/orders/${encodeURIComponent(orderBody.orderId)}/qc?email=intruder@example.com`,
@@ -1166,6 +1272,23 @@ test('HTTP integration: formal quotations, slot reservations with overbooking/du
     // 4. Site elevation lookup enforces Jamaica coordinate bounds (SSRF & input hardening)
     const badCoordRes = await fetch(`${baseUrl}/api/site/elevation?lat=51.5&lng=-0.12`);
     assert.equal(badCoordRes.status, 400);
+
+    // 5. Forged cross-site cookie mutation on POST /api/quotations is rejected with 403 CSRF
+    const forgedQuoteCsrf = await fetch(`${baseUrl}/api/quotations`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: staffCookie,
+        Origin: 'https://evil-attacker.example',
+      },
+      body: JSON.stringify({
+        clientName: 'Forged Quote',
+        email: 'forged@example.com',
+        parish: 'St Andrew',
+        config: cfg,
+      }),
+    });
+    assert.equal(forgedQuoteCsrf.status, 403);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (closeFrontend) await closeFrontend();
@@ -1173,6 +1296,52 @@ test('HTTP integration: formal quotations, slot reservations with overbooking/du
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
     if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = prevNodeEnv;
+  }
+});
+
+test('Security: DB-backed rate limiter throttles abusive bursts on public commercial quotation writes (HTTP 429)', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevEnforce = process.env.ENFORCE_RATE_LIMIT_IN_TEST;
+  process.env.NODE_ENV = 'test';
+  process.env.ENFORCE_RATE_LIMIT_IN_TEST = 'true';
+  const tmpFile = path.join(os.tmpdir(), `commercial-ratelimit-${Date.now()}.sqlite`);
+  const { app, db, closeFrontend } = await createApp(tmpFile);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const cfg = createInitialConfig('mini', 'locked-timber');
+    let throttledStatus = 0;
+    for (let i = 0; i < 23; i += 1) {
+      const res = await fetch(`${baseUrl}/api/quotations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify({
+          clientName: 'Rate Limit Probe',
+          email: `probe${i}@ridge.jm`,
+          parish: 'St Andrew',
+          config: cfg,
+        }),
+      });
+      if (res.status === 429) {
+        throttledStatus = 429;
+        break;
+      }
+      assert.equal(res.status, 201);
+    }
+    assert.equal(throttledStatus, 429);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (closeFrontend) await closeFrontend();
+    await db.close();
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevEnforce === undefined) delete process.env.ENFORCE_RATE_LIMIT_IN_TEST;
+    else process.env.ENFORCE_RATE_LIMIT_IN_TEST = prevEnforce;
   }
 });
 

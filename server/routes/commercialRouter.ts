@@ -13,7 +13,10 @@ import {
   DEFAULT_PAYMENT_MILESTONES,
 } from '../../src/lib/financingEngine.ts';
 import type { CurrencyCode } from '../../src/lib/currency.ts';
+import { sendTransactionalEmail } from '../mailer.ts';
 import { logger } from '../logger.ts';
+
+export type RateLimitMiddleware = (req: Request, res: Response, next: NextFunction) => void;
 
 export interface CommercialRouterDeps {
   db: SqlAdapter;
@@ -23,6 +26,9 @@ export interface CommercialRouterDeps {
   normalizeHouseConfigPayload: (raw: Record<string, unknown>) => { config?: ConfigState; error?: string };
   makeOpaqueId: (prefix: string, byteLen?: number) => string;
   getClientIp: (req: Request) => string;
+  writeRateLimit?: RateLimitMiddleware;
+  lookupRateLimit?: RateLimitMiddleware;
+  elevationRateLimit?: RateLimitMiddleware;
 }
 
 export interface ProductionSlotAvailability {
@@ -172,11 +178,18 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
     normalizeHouseConfigPayload,
     makeOpaqueId,
     getClientIp,
+    writeRateLimit,
+    lookupRateLimit,
+    elevationRateLimit,
   } = deps;
   const router = Router();
+  const passthrough: RateLimitMiddleware = (_req, _res, next) => next();
+  const limitWrite = writeRateLimit ?? passthrough;
+  const limitLookup = lookupRateLimit ?? passthrough;
+  const limitElevation = elevationRateLimit ?? passthrough;
 
   // === 1. FORMAL QUOTATION ENGINE ===
-  router.post('/api/quotations', async (req, res) => {
+  router.post('/api/quotations', limitWrite, async (req, res) => {
     try {
       const clientName = String(req.body?.clientName ?? '').trim().slice(0, 120);
       const email = normalizeEmail(String(req.body?.email ?? ''));
@@ -276,6 +289,37 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
         'SELECT * FROM quotations WHERE id = ?',
         [quoteId],
       );
+
+      const formattedTotal = `${siteSettings.currencySymbol}${Math.round(metrics.grandTotalJmd).toLocaleString('en-US')}`;
+      await Promise.all([
+        sendTransactionalEmail(db, {
+          to: email,
+          subject: `${siteSettings.brandName} · Formal Quotation ${quoteId} (${modelName})`,
+          template: 'quotation-confirmation',
+          safePreview: `Formal quotation ${quoteId} · ${modelName} (${metrics.totalCassettes} pcs) · ${formattedTotal}`,
+          textBody:
+            `Hello ${clientName},\n\n` +
+            `Your formal modular timber quotation ${quoteId} has been recorded.\n` +
+            `Model: ${modelName} (${metrics.totalCassettes} cassettes)\n` +
+            `Ex-Factory Total: ${formattedTotal} (${currencyCode} display)\n` +
+            `Valid Until: ${validUntil}\n` +
+            `Parish: ${parish}\n\n` +
+            `You can review this quotation in your Customer Dashboard or reference ${quoteId} to reserve a monthly mill production slot.`,
+        }),
+        sendTransactionalEmail(db, {
+          to: siteSettings.contactEmail,
+          subject: `[Sales Desk] Formal Quotation ${quoteId} · ${modelName} (${parish})`,
+          template: 'quotation-staff-alert',
+          safePreview: `New quotation ${quoteId} by ${clientName} · ${modelName} · ${formattedTotal}`,
+          textBody:
+            `Quotation ${quoteId} created by ${clientName} (${email}).\n` +
+            `Model: ${modelName} · ${metrics.totalCassettes} cassettes · ${formattedTotal}.\n` +
+            `Parish: ${parish} · Valid Until: ${validUntil}.`,
+        }),
+      ]).catch((emailErr) => {
+        logger.error('quotations.email_dispatch_failed', emailErr);
+      });
+
       res.status(201).json({ quotation: created ? formatQuotationRow(created) : null });
     } catch (err) {
       logger.error('quotations.create_failed', err);
@@ -283,7 +327,7 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
     }
   });
 
-  router.get('/api/quotations/lookup', async (req, res) => {
+  router.get('/api/quotations/lookup', limitLookup, async (req, res) => {
     try {
       const id = String(req.query.id ?? '').trim().toUpperCase();
       const email = normalizeEmail(String(req.query.email ?? ''));
@@ -358,7 +402,7 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
     }
   });
 
-  router.post('/api/reservations', async (req, res) => {
+  router.post('/api/reservations', limitWrite, async (req, res) => {
     try {
       const clientName = String(req.body?.clientName ?? '').trim().slice(0, 120);
       const email = normalizeEmail(String(req.body?.email ?? ''));
@@ -478,6 +522,36 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
         clientIp: getClientIp(req),
       });
 
+      const formattedDeposit = `${siteSettings.currencySymbol}${Math.round(depositJmd).toLocaleString('en-US')}`;
+      const formattedTotal = `${siteSettings.currencySymbol}${Math.round(metrics.grandTotalJmd).toLocaleString('en-US')}`;
+      await Promise.all([
+        sendTransactionalEmail(db, {
+          to: email,
+          subject: `${siteSettings.brandName} · Production Slot Reserved ${resId} (${requestedWindow})`,
+          template: 'reservation-confirmation',
+          safePreview: `Slot reservation ${resId} for ${requestedWindow} · ${modelName} · Deposit ${formattedDeposit}`,
+          textBody:
+            `Hello ${clientName},\n\n` +
+            `Your Kingston mill production slot reservation ${resId} is logged for ${requestedWindow}.\n` +
+            `Model: ${modelName} (${metrics.totalCassettes} cassettes)\n` +
+            `Deposit Due (${depositPct}%): ${formattedDeposit} (Total ${formattedTotal})\n` +
+            `${quotationId ? `Linked Quotation: ${quotationId}\n` : ''}` +
+            `Parish: ${parish}\n\n` +
+            `${CANCELLATION_POLICY_TEXT}`,
+        }),
+        sendTransactionalEmail(db, {
+          to: siteSettings.contactEmail,
+          subject: `[Mill Schedule] Slot Reservation ${resId} · ${requestedWindow} (${modelName})`,
+          template: 'reservation-staff-alert',
+          safePreview: `Slot ${resId} booked by ${clientName} (${requestedWindow}) · Deposit ${formattedDeposit}`,
+          textBody:
+            `Reservation ${resId} booked by ${clientName} (${email}) for ${requestedWindow}.\n` +
+            `Model: ${modelName} (${metrics.totalCassettes} cassettes) · Deposit ${formattedDeposit} (${depositPct}%).`,
+        }),
+      ]).catch((emailErr) => {
+        logger.error('reservations.email_dispatch_failed', emailErr);
+      });
+
       res.status(201).json({ reservation: txOutcome.reservation });
     } catch (err) {
       logger.error('reservations.create_failed', err);
@@ -499,7 +573,7 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
   });
 
   // === 3. CUSTOMER-SAFE MILL QC CHECKPOINTS FOR ORDER TRACKING ===
-  router.get('/api/orders/:id/qc', async (req, res) => {
+  router.get('/api/orders/:id/qc', limitLookup, async (req, res) => {
     try {
       const orderId = String(req.params.id ?? '').trim();
       const email = normalizeEmail(String(req.query.email ?? ''));
@@ -527,7 +601,7 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
   });
 
   // === 4. BOUNDED PUBLIC ELEVATION LOOKUP FOR HILLSIDE SITE-FIT SCREENING ===
-  router.get('/api/site/elevation', async (req, res) => {
+  router.get('/api/site/elevation', limitElevation, async (req, res) => {
     try {
       const lat = Number(req.query.lat);
       const lng = Number(req.query.lng);
@@ -622,11 +696,15 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
         'Under Engineering Review',
         'Approved & Issued',
         'Converted to Reservation',
+        'Converted to Order',
         'Expired',
       ];
-      const nextStatus = allowedStatuses.includes(String(req.body?.status ?? ''))
-        ? String(req.body.status)
-        : String(existing.status);
+      const requestedStatus = req.body?.status != null ? String(req.body.status).trim() : null;
+      if (requestedStatus !== null && !allowedStatuses.includes(requestedStatus)) {
+        res.status(400).json({ error: `Unsupported quotation status "${requestedStatus}".` });
+        return;
+      }
+      const nextStatus = requestedStatus ?? String(existing.status);
       const staffNotes =
         typeof req.body?.staffNotes === 'string'
           ? req.body.staffNotes.trim().slice(0, 1000)
@@ -694,15 +772,23 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
         return;
       }
 
+      const statusAliases: Record<string, string> = {
+        Confirmed: 'Confirmed — Deposit Received',
+        Pending: 'Reserved — Deposit Pending',
+      };
       const allowedStatuses = [
         'Reserved — Deposit Pending',
         'Confirmed — Deposit Received',
         'In Mill Production',
         'Cancelled',
       ];
-      const nextStatus = allowedStatuses.includes(String(req.body?.status ?? ''))
-        ? String(req.body.status)
-        : String(existing.status);
+      const rawStatus = String(req.body?.status ?? '').trim();
+      const mappedStatus = statusAliases[rawStatus] ?? rawStatus;
+      if (!allowedStatuses.includes(mappedStatus)) {
+        res.status(400).json({ error: `Unsupported reservation status "${rawStatus}".` });
+        return;
+      }
+      const nextStatus = mappedStatus;
       const nowIso = new Date().toISOString();
 
       await db.run(
@@ -757,9 +843,19 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
       const checkpoint = String(req.body?.checkpoint ?? '').trim().slice(0, 120);
       const measuredValue = String(req.body?.measuredValue ?? '').trim().slice(0, 120);
       const statusRaw = String(req.body?.status ?? 'Passed').trim();
-      const status = ['Passed', 'Hold — Rework Required', 'Pending'].includes(statusRaw)
-        ? statusRaw
-        : 'Passed';
+      const qcAliases: Record<string, string> = {
+        Pass: 'Passed',
+        Passed: 'Passed',
+        Hold: 'Hold — Rework Required',
+        Rework: 'Hold — Rework Required',
+        'Hold — Rework Required': 'Hold — Rework Required',
+        Pending: 'Pending',
+      };
+      const status = qcAliases[statusRaw];
+      if (!status) {
+        res.status(400).json({ error: `Unsupported QC status "${statusRaw}".` });
+        return;
+      }
       const notes = String(req.body?.notes ?? '').trim().slice(0, 600);
 
       if (!orderId || checkpoint.length < 3) {

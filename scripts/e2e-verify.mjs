@@ -319,6 +319,7 @@ try {
   await page.click('[data-testid="drawer-submit-btn"]');
   await page.waitForSelector('[data-testid="quotation-confirmation"]', { timeout: 10000 });
   const quoteConfirmed = await page.locator('[data-testid="quotation-confirmation"]').isVisible();
+  const quotePdfBtnVisible = await page.locator('[data-testid="quotation-download-pdf-btn"]').isVisible();
 
   // Switch to Reserve Slot tab & verify live production windows loaded
   await page.click('[data-testid="drawer-tab-reserve"]');
@@ -340,6 +341,7 @@ try {
     finishPriceUpdated: totalBeforeFinish !== totalAfterFinish,
     studioFinancingVisible,
     quoteConfirmed,
+    quotePdfBtnVisible,
     slotOptionCount,
     verifiedModels,
     rotationFillerViolations,
@@ -470,6 +472,9 @@ if (!results.desktop.studio?.studioFinancingVisible) {
 }
 if (!results.desktop.studio?.quoteConfirmed) {
   failures.push('formal-quotation-e2e-failed');
+}
+if (!results.desktop.studio?.quotePdfBtnVisible) {
+  failures.push('formal-quotation-pdf-button-missing');
 }
 if ((results.desktop.studio?.slotOptionCount ?? 0) < 4) {
   failures.push(`production-slots-missing:${results.desktop.studio?.slotOptionCount}`);

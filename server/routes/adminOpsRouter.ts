@@ -59,6 +59,9 @@ export function createAdminOpsRouter(deps: AdminOpsRouterDeps): Router {
         materialsRow,
         auditRow,
         sessionsRow,
+        quotationsRow,
+        reservationsRow,
+        qcRow,
       ] = await Promise.all([
         db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM users'),
         db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM customer_projects'),
@@ -67,6 +70,9 @@ export function createAdminOpsRouter(deps: AdminOpsRouterDeps): Router {
         db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM jamaica_material_costs'),
         db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM audit_logs'),
         db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM sessions'),
+        db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM quotations'),
+        db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM reservations'),
+        db.get<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM mill_qc_records'),
       ]);
       const mem = process.memoryUsage();
       res.json({
@@ -90,6 +96,9 @@ export function createAdminOpsRouter(deps: AdminOpsRouterDeps): Router {
           materials: Number(materialsRow?.cnt ?? 0),
           auditLogs: Number(auditRow?.cnt ?? 0),
           activeSessions: Number(sessionsRow?.cnt ?? 0),
+          quotations: Number(quotationsRow?.cnt ?? 0),
+          reservations: Number(reservationsRow?.cnt ?? 0),
+          qcRecords: Number(qcRow?.cnt ?? 0),
         },
         timestamp: new Date().toISOString(),
       });

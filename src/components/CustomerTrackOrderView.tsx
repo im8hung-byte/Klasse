@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { api, CustomerOrderLookupResponse, MillQcRecord } from '../lib/apiClient';
+import { computePaymentSchedule, DEFAULT_PAYMENT_MILESTONES } from '../lib/financingEngine';
 import { HOUSE_MEDIA } from '../lib/mediaAssets';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 
@@ -64,6 +65,27 @@ export function CustomerTrackOrderView({
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (initialOrderId) setOrderIdInput(initialOrderId);
+    if (initialEmail) setEmailInput(initialEmail);
+    if (initialOrderId && initialEmail) {
+      void performLookup(initialOrderId, initialEmail);
+    }
+  }, [initialOrderId, initialEmail]);
+
+  const paymentSchedule = useMemo(
+    () =>
+      record
+        ? computePaymentSchedule({
+            totalJmd: record.order.totalJmd,
+            currency: 'JMD',
+            stages: siteSettings.paymentMilestones ?? DEFAULT_PAYMENT_MILESTONES,
+            commercialUsdRateOverride: siteSettings.commercialUsdRate,
+          })
+        : null,
+    [record, siteSettings.paymentMilestones, siteSettings.commercialUsdRate],
+  );
 
   const handleSubmitLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -212,14 +234,14 @@ export function CustomerTrackOrderView({
               onClick={() => handleLoadSample('JH-8842', 'mark.harrison@ridgefield.jm')}
               className="px-3.5 py-1.5 rounded-full bg-[#EFF1EE] hover:bg-[#131314] hover:text-[#F2F3F1] font-medium text-[#131314] transition-colors cursor-pointer"
             >
-              Preview JH-8842 (St Andrew Base) →
+              Preview JH-8842 (Residence 9×6) →
             </button>
             <button
               type="button"
               onClick={() => handleLoadSample('JH-8839', 'devon.campbell@portland.jm')}
               className="px-3.5 py-1.5 rounded-full bg-[#EFF1EE] hover:bg-[#131314] hover:text-[#F2F3F1] font-medium text-[#131314] transition-colors cursor-pointer"
             >
-              Preview JH-8839 (Portland Hall) →
+              Preview JH-8839 (Pavilion 6×4) →
             </button>
           </div>
         </div>
@@ -338,26 +360,24 @@ export function CustomerTrackOrderView({
                     Bank Wire / ACH Milestone Ledger
                   </h3>
                   <span className="font-mono text-xs text-[#5F6368]">
-                    {record.order.invoicePaidCount} of 4 settled
+                    {record.order.invoicePaidCount} of {paymentSchedule?.rows.length ?? 4} settled
                   </span>
                 </div>
                 <div className="divide-y divide-[#E3E5E2] border border-[#E3E5E2] rounded-2xl overflow-hidden">
-                  {[
-                    'Milestone 1 · 25% Yard Allotment Deposit',
-                    'Milestone 2 · 25% CNC Milling & Edge-Bolt Prep',
-                    'Milestone 3 · 25% Bay 04 Quality Sign-Off & Dispatch',
-                    'Milestone 4 · 25% On-Site Bolt Assembly Sign-Off',
-                  ].map((label, idx) => {
+                  {(paymentSchedule?.rows ?? []).map((row, idx) => {
                     const paid = idx < record.order.invoicePaidCount;
-                    const amount = Math.round(record.order.totalJmd * 0.25);
                     return (
                       <div
-                        key={label}
+                        key={row.id}
                         className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-[#FFFFFF]"
                       >
-                        <span className="text-[#2F3130]">{label}</span>
+                        <span className="text-[#2F3130]">
+                          Milestone {idx + 1} · {row.percentage}% {row.label}
+                        </span>
                         <div className="flex items-center gap-4 font-mono tabular-nums">
-                          <span className="text-[#131314] font-medium">{formatMoney(amount, siteSettings)}</span>
+                          <span className="text-[#131314] font-medium">
+                            {formatMoney(row.amountJmd, siteSettings)}
+                          </span>
                           <span className={paid ? 'text-[#1F6E43] font-semibold' : 'text-[#5F6368]'}>
                             {paid ? 'Settled' : 'Scheduled'}
                           </span>
@@ -411,9 +431,9 @@ export function CustomerTrackOrderView({
                         </div>
                         <span
                           className={`font-mono text-[11px] font-semibold ${
-                            qc.status === 'Pass'
+                            qc.status.startsWith('Pass')
                               ? 'text-[#1F6E43]'
-                              : qc.status === 'Hold'
+                              : qc.status.startsWith('Hold')
                                 ? 'text-[#B3261E]'
                                 : 'text-[#8F5B30]'
                           }`}

@@ -182,6 +182,9 @@ export interface SystemHealthDetails {
     materials: number;
     auditLogs: number;
     activeSessions: number;
+    quotations?: number;
+    reservations?: number;
+    qcRecords?: number;
   };
   timestamp: string;
 }
@@ -462,6 +465,22 @@ export const api = {
       headers: authHeaders(token),
     });
     return parseJson<{ ok: boolean; id: string }>(res);
+  },
+
+  async getSharedProject(shareToken: string): Promise<{
+    project: {
+      id: string;
+      name: string;
+      presetId: PresetId;
+      specSystem: 'locked-timber' | 'jackshill-live';
+      config: ConfigState;
+      metrics: SavedProjectMetrics;
+      version: number;
+      updatedAt: string;
+    };
+  }> {
+    const res = await apiFetch(`/api/projects/shared/${encodeURIComponent(shareToken)}`);
+    return parseJson(res);
   },
 
   async listCustomerOrders(token: string | null): Promise<{ orders: CustomerOrderSummary[] }> {

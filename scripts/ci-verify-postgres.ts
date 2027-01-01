@@ -18,6 +18,15 @@ async function main(): Promise<void> {
       throw new Error(`Database ping failed: ${JSON.stringify(pingRow)}`);
     }
 
+    for (const tableName of ['quotations', 'reservations', 'mill_qc_records']) {
+      const countRow = await db.get<{ cnt: number | string }>(
+        `SELECT COUNT(*) as cnt FROM ${tableName}`,
+      );
+      if (!countRow || Number.isNaN(Number(countRow.cnt))) {
+        throw new Error(`Commercial table "${tableName}" verification failed.`);
+      }
+    }
+
     server = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => {
       const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
       srv.on('error', reject);

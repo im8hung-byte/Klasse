@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -77,6 +77,11 @@ export function HillsideSiteFitChecker({
     () => evaluateParcelSiteFit(parcel, houseW, houseD),
     [parcel, houseW, houseD],
   );
+
+  useEffect(() => {
+    const roundedSlope = Math.max(0, Math.min(32, Math.round(evaluation.slopeDegrees)));
+    onPitchChange?.(roundedSlope);
+  }, [evaluation.slopeDegrees, onPitchChange]);
 
   const applyPreset = (p: ParcelPreset) => {
     onSelectParcel(p);

@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  Download,
   FileCheck2,
   Loader2,
   MapPin,
@@ -457,6 +458,32 @@ export function RequestDrawer({
               <p className="text-[11px] text-[#5F6368] leading-relaxed">{createdQuote.termsText}</p>
 
               <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button
+                  type="button"
+                  data-testid="quotation-download-pdf-btn"
+                  onClick={async () => {
+                    try {
+                      const { downloadArchitecturalPdfProposal } = await import('../lib/pdfProposal');
+                      await downloadArchitecturalPdfProposal({
+                        config: createdQuote.config ?? config,
+                        metrics,
+                        siteSettings,
+                        hillsidePitchDeg: selectedParcel?.defaultPitchDeg ?? 14,
+                        selectedParcel: selectedParcel ?? null,
+                        proposalRef: createdQuote.id,
+                        validUntil: createdQuote.validUntil,
+                        customerName: createdQuote.clientName,
+                        customerEmail: createdQuote.email,
+                      });
+                    } catch {
+                      // Browser download guard
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 bg-[#131314] hover:bg-[#282A2C] text-[#F2F3F1] rounded-full px-5 py-3 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  Download Formal PDF
+                </button>
                 <button
                   type="button"
                   onClick={() => setActionTab('reserve')}

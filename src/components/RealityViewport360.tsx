@@ -57,8 +57,10 @@ import {
   projectQuadToCoverViewportPx,
 } from '../lib/realityOrbit';
 import {
+  ASSET_CLASSIFICATION_LABELS,
   clampStreetViewZoom,
   findStreetViewNode,
+  getNodeClassification,
   getStreetViewTour,
   stepStreetViewNodeId,
   STREET_VIEW_MAX_ZOOM,
@@ -414,9 +416,10 @@ export function RealityViewport360({
   }, [activeNode.id, navigateToNode, tourNodes]);
 
   const handleDownloadActivePhoto = useCallback(() => {
+    const ext = activeNode.src.endsWith('.svg') ? 'svg' : 'jpg';
     const link = document.createElement('a');
     link.href = activeNode.src;
-    link.download = `modular-timber-${config.presetId}-${activeNode.id}.jpg`;
+    link.download = `modular-timber-${config.presetId}-${activeNode.id}.${ext}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1039,7 +1042,11 @@ export function RealityViewport360({
                   transition: `opacity ${DOLLY_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), transform ${DOLLY_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease`,
                 }}
                 className={`absolute inset-0 w-full h-full pointer-events-none select-none will-change-[opacity,transform] ${
-                  isOnePiece && node.category === 'detail' ? 'object-contain bg-[#EAE6DF]' : 'object-cover'
+                  node.src.endsWith('.svg')
+                    ? 'object-contain bg-[#F6F7F5] p-2 sm:p-4'
+                    : isOnePiece && node.category === 'detail'
+                      ? 'object-contain bg-[#EAE6DF]'
+                      : 'object-cover'
                 }`}
               />
             );
@@ -1052,7 +1059,7 @@ export function RealityViewport360({
               className="absolute inset-0 z-[4] bg-[#141618] flex items-center justify-center"
             >
               <span className="font-mono text-xs text-white/70">
-                Loading high-resolution photograph…
+                Loading architectural view…
               </span>
             </div>
           )}
@@ -1519,7 +1526,8 @@ export function RealityViewport360({
           {/* Top-Left: Clean Viewpoint Header */}
           <div
             data-testid="streetview-location-card"
-            className="pointer-events-auto max-w-[58%] sm:max-w-[48%] rounded-xl bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 px-3.5 py-2 text-white shadow-lg"
+            title={ASSET_CLASSIFICATION_LABELS[getNodeClassification(activeNode)]}
+            className="pointer-events-auto max-w-[46%] sm:max-w-[48%] rounded-xl bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-white shadow-lg"
           >
             <div className="flex items-center gap-2 text-xs font-semibold leading-tight">
               <span className="truncate">{activeNode.title}</span>
@@ -1590,14 +1598,14 @@ export function RealityViewport360({
                 onClick={() => setShowWalkArrows((v) => !v)}
                 aria-pressed={showWalkArrows}
                 title="Navigation arrows"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-lg backdrop-blur-md ${
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-lg backdrop-blur-md ${
                   showWalkArrows
                     ? 'bg-white text-[#0B0C0D] border-white'
                     : 'bg-[#0B0C0D]/82 text-white/85 border-white/15 hover:bg-[#1E2022]'
                 }`}
               >
                 <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Arrows</span>
+                <span>Arrows</span>
               </button>
             )}
 
@@ -1638,7 +1646,7 @@ export function RealityViewport360({
                 onClick={() => setAutoTour((v) => !v)}
                 aria-pressed={autoTour}
                 aria-label={autoTour ? 'Pause 360 degree tour' : 'Play 360 degree tour'}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-lg backdrop-blur-md ${
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-lg backdrop-blur-md ${
                   autoTour
                     ? 'bg-white text-[#0B0C0D] border-white font-semibold'
                     : 'bg-[#0B0C0D]/82 text-white/85 border-white/15 hover:bg-[#1E2022]'
@@ -1654,7 +1662,7 @@ export function RealityViewport360({
             )}
 
             {/* Zoom Controls (1.0x – 3.0x) */}
-            <div className="flex items-center rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 overflow-hidden shadow-lg">
+            <div className="hidden sm:flex items-center rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 overflow-hidden shadow-lg">
               <button
                 type="button"
                 onClick={() => applyZoom(zoom - 0.35)}
@@ -1692,13 +1700,13 @@ export function RealityViewport360({
               )}
             </div>
 
-            {/* Download Full-Res Photo */}
+            {/* Download Full-Res View */}
             <button
               type="button"
               data-testid="download-active-photo"
               onClick={handleDownloadActivePhoto}
-              title="Download full-resolution photograph"
-              aria-label="Download full-resolution photograph"
+              title="Download full-resolution architectural view"
+              aria-label="Download full-resolution architectural view"
               className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 text-white/85 hover:text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1724,7 +1732,7 @@ export function RealityViewport360({
             <button
               type="button"
               onClick={() => setHudHidden(true)}
-              title="Hide controls for unobstructed photograph (H)"
+              title="Hide controls for unobstructed view (H)"
               aria-label="Hide controls"
               className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B0C0D]/82 backdrop-blur-md border border-white/15 text-white/85 hover:text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
             >
@@ -1816,7 +1824,7 @@ export function RealityViewport360({
                   {/* 9x6 Modular Timber House Footprint */}
                   <rect x="44" y="34" width="42" height="28" rx="1" fill="#8F5B30" stroke="#F2D4B2" strokeWidth="1.2" />
                   <text x="65" y="50" textAnchor="middle" fill="#FFFFFF" fontSize="5" fontFamily="monospace" fontWeight="bold">
-                    BASE 9×6
+                    9×6
                   </text>
 
                   {/* Active Camera Live Field-of-View Radar Cone */}

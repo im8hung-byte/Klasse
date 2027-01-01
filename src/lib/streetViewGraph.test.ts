@@ -79,20 +79,26 @@ test('all 6 presets return valid interconnected photographic Street View tours w
     }
   }
 
-  // Verify matched multi-angle photographs on Veranda 5x0, Studio 4x3, Pavilion 6x4, and Estate 8x9
+  // Verify CAD-locked multi-angle coverage on Veranda 5x0, Studio 4x3, Pavilion 6x4, and Estate 8x9
   const frontIds = new Set(getStreetViewTour('front').map((n) => n.id));
-  assert.ok(frontIds.has('front-dusk') && frontIds.has('front-plan'), 'Veranda 5x0 must include Blue Hour dusk and 5x0 plan');
+  assert.ok(
+    frontIds.has('front-elev') && frontIds.has('front-side-cad') && frontIds.has('front-plan'),
+    'Veranda 5x0 must include open linear front visualization, 50" canopy section CAD, and 5x0 plan',
+  );
   const miniIds = new Set(getStreetViewTour('mini').map((n) => n.id));
-  assert.ok(miniIds.has('mini-se') && miniIds.has('mini-dusk'), 'Studio 4x3 must include SE 45° diagonal and Blue Hour dusk');
+  assert.ok(
+    miniIds.has('mini-se') && miniIds.has('mini-dusk') && miniIds.has('mini-rear-cad') && miniIds.has('mini-left-cad'),
+    'Studio 4x3 must include SE 45° diagonal, Blue Hour dusk, Rear CAD, and West CAD',
+  );
   const hallIds = new Set(getStreetViewTour('hall').map((n) => n.id));
   assert.ok(
-    hallIds.has('hall-se') && hallIds.has('hall-rear') && hallIds.has('hall-dusk'),
-    'Pavilion 6x4 must include SE 45° diagonal, Rear 180°, and Blue Hour dusk',
+    hallIds.has('hall-se') && hallIds.has('hall-rear') && hallIds.has('hall-dusk') && hallIds.has('hall-left-cad'),
+    'Pavilion 6x4 must include SE 45° diagonal, Rear 180° CAD, Blue Hour dusk, and West CAD',
   );
   const estateIds = new Set(getStreetViewTour('square-40').map((n) => n.id));
   assert.ok(
-    estateIds.has('sq40-rear') && estateIds.has('sq40-dusk') && estateIds.has('sq40-side-cad'),
-    'Estate 8x9 must include Rear 180°, Blue Hour dusk, and 9-bay side CAD',
+    estateIds.has('sq40-rear') && estateIds.has('sq40-dusk') && estateIds.has('sq40-side-cad') && estateIds.has('sq40-left-cad'),
+    'Estate 8x9 must include Rear 180° CAD, Blue Hour dusk, East 9-bay CAD, and West 9-bay CAD',
   );
 });
 

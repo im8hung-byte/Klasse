@@ -224,6 +224,29 @@ export function App() {
       // Ignore storage quota or private browsing errors
     }
   }, [config]);
+
+  // Hydrate /studio?shared=<token> project share links into Reality Studio
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sharedToken = new URLSearchParams(window.location.search).get('shared')?.trim();
+    if (!sharedToken || !/^[a-f0-9]{24,64}$/i.test(sharedToken)) return;
+    let active = true;
+    api
+      .getSharedProject(sharedToken)
+      .then(({ project }) => {
+        if (!active || !project?.config) return;
+        setConfigRaw({ ...project.config, ...syncAllCassetteArrays(project.config) });
+        setSelectedBayLabel(`Shared project: ${project.name}`);
+        setPortal('customer');
+        setCustomerPage('builder');
+      })
+      .catch(() => {
+        // Invalid or expired share token safely leaves current studio config intact
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [configHistory, setConfigHistory] = useState<{ past: ConfigState[]; future: ConfigState[] }>({
     past: [],
     future: [],
@@ -1344,6 +1367,16 @@ export function App() {
             onOpenPresetInStudio={(presetId) => {
               handleSelectPreset(presetId);
               setActiveProjectId(null);
+              navigateCustomer('builder');
+            }}
+            onOpenQuotationInStudio={(quotation) => {
+              if (quotation.config) {
+                setConfig({ ...quotation.config, ...syncAllCassetteArrays(quotation.config) });
+                setActiveProjectId(null);
+                setSelectedBayLabel(`Loaded ${quotation.id} · ${quotation.modelName}`);
+              } else if (quotation.presetId in HOUSE_PRESETS) {
+                handleSelectPreset(quotation.presetId as PresetId);
+              }
               navigateCustomer('builder');
             }}
             onTrackOrder={(orderId, email) => {

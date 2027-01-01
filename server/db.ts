@@ -1138,6 +1138,9 @@ export interface DatabaseBackupPayload {
     messages: Record<string, unknown>[];
     jamaica_material_costs: Record<string, unknown>[];
     customer_projects: Record<string, unknown>[];
+    quotations?: Record<string, unknown>[];
+    reservations?: Record<string, unknown>[];
+    mill_qc_records?: Record<string, unknown>[];
   };
   rowCounts: Record<string, number>;
   checksumSha256: string;
@@ -1156,6 +1159,9 @@ export async function exportDatabaseBackup(db: SqlAdapter): Promise<DatabaseBack
     messages,
     jamaica_material_costs,
     customer_projects,
+    quotations,
+    reservations,
+    mill_qc_records,
   ] = await Promise.all([
     db.query<Record<string, unknown>>('SELECT key, value FROM factory_settings ORDER BY key ASC'),
     db.query<Record<string, unknown>>('SELECT * FROM orders ORDER BY created_at ASC, id ASC'),
@@ -1164,6 +1170,9 @@ export async function exportDatabaseBackup(db: SqlAdapter): Promise<DatabaseBack
     db.query<Record<string, unknown>>('SELECT * FROM messages ORDER BY created_at ASC, id ASC'),
     db.query<Record<string, unknown>>('SELECT * FROM jamaica_material_costs ORDER BY id ASC'),
     db.query<Record<string, unknown>>('SELECT * FROM customer_projects ORDER BY created_at ASC, id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM quotations ORDER BY created_at ASC, id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM reservations ORDER BY created_at ASC, id ASC'),
+    db.query<Record<string, unknown>>('SELECT * FROM mill_qc_records ORDER BY inspected_at ASC, id ASC'),
   ]);
 
   // Exclude one-time setup secrets from exported backups
@@ -1179,6 +1188,9 @@ export async function exportDatabaseBackup(db: SqlAdapter): Promise<DatabaseBack
     messages,
     jamaica_material_costs,
     customer_projects,
+    quotations,
+    reservations,
+    mill_qc_records,
   };
 
   const rowCounts: Record<string, number> = {
@@ -1189,10 +1201,13 @@ export async function exportDatabaseBackup(db: SqlAdapter): Promise<DatabaseBack
     messages: messages.length,
     jamaica_material_costs: jamaica_material_costs.length,
     customer_projects: customer_projects.length,
+    quotations: quotations.length,
+    reservations: reservations.length,
+    mill_qc_records: mill_qc_records.length,
   };
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     dialect: db.dialect,
     tables,
@@ -1205,7 +1220,12 @@ export async function restoreDatabaseBackup(
   db: SqlAdapter,
   backup: DatabaseBackupPayload,
 ): Promise<{ restoredCounts: Record<string, number> }> {
-  if (!backup || backup.schemaVersion !== 1 || !backup.tables || typeof backup.tables !== 'object') {
+  if (
+    !backup ||
+    (backup.schemaVersion !== 1 && backup.schemaVersion !== 2) ||
+    !backup.tables ||
+    typeof backup.tables !== 'object'
+  ) {
     throw new Error('Invalid backup archive format or unsupported schema version.');
   }
 
@@ -1222,9 +1242,15 @@ export async function restoreDatabaseBackup(
     messages = [],
     jamaica_material_costs = [],
     customer_projects = [],
+    quotations = [],
+    reservations = [],
+    mill_qc_records = [],
   } = backup.tables;
 
   await db.transaction(async (tx) => {
+    await tx.run('DELETE FROM mill_qc_records');
+    await tx.run('DELETE FROM reservations');
+    await tx.run('DELETE FROM quotations');
     await tx.run('DELETE FROM messages');
     await tx.run('DELETE FROM factory_batches');
     await tx.run('DELETE FROM orders');
@@ -1385,6 +1411,98 @@ export async function restoreDatabaseBackup(
         ],
       );
     }
+
+    for (const q of quotations) {
+      await tx.run(
+        `INSERT INTO quotations (
+          id, user_id, client_name, email, parish, preset_id, model_name, cassette_count,
+          config_json, bom_json, milestones_json, currency_code,
+          subtotal_jmd, customization_jmd, allowances_jmd, tax_jmd, grand_total_jmd,
+          status, valid_until, terms_text, notes, staff_notes, approved_by, approved_at,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(q.id),
+          q.user_id != null ? Number(q.user_id) : null,
+          String(q.client_name),
+          String(q.email),
+          String(q.parish),
+          String(q.preset_id),
+          String(q.model_name),
+          Number(q.cassette_count),
+          String(q.config_json),
+          String(q.bom_json),
+          String(q.milestones_json),
+          String(q.currency_code ?? 'JMD'),
+          Number(q.subtotal_jmd),
+          Number(q.customization_jmd ?? 0),
+          Number(q.allowances_jmd ?? 0),
+          Number(q.tax_jmd ?? 0),
+          Number(q.grand_total_jmd),
+          String(q.status ?? 'Estimated — Pending Review'),
+          String(q.valid_until),
+          String(q.terms_text ?? ''),
+          String(q.notes ?? ''),
+          String(q.staff_notes ?? ''),
+          q.approved_by != null ? String(q.approved_by) : null,
+          q.approved_at != null ? String(q.approved_at) : null,
+          String(q.created_at),
+          String(q.updated_at),
+        ],
+      );
+    }
+
+    for (const r of reservations) {
+      await tx.run(
+        `INSERT INTO reservations (
+          id, quotation_id, user_id, client_name, email, parish, preset_id, model_name,
+          cassette_count, production_window, deposit_pct, deposit_jmd, grand_total_jmd,
+          config_json, status, cancellation_policy, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(r.id),
+          r.quotation_id != null ? String(r.quotation_id) : null,
+          r.user_id != null ? Number(r.user_id) : null,
+          String(r.client_name),
+          String(r.email),
+          String(r.parish),
+          String(r.preset_id),
+          String(r.model_name),
+          Number(r.cassette_count),
+          String(r.production_window),
+          Number(r.deposit_pct ?? 10),
+          Number(r.deposit_jmd),
+          Number(r.grand_total_jmd),
+          String(r.config_json),
+          String(r.status ?? 'Reserved — Deposit Pending'),
+          String(r.cancellation_policy ?? ''),
+          String(r.notes ?? ''),
+          String(r.created_at),
+          String(r.updated_at),
+        ],
+      );
+    }
+
+    for (const qc of mill_qc_records) {
+      await tx.run(
+        `INSERT INTO mill_qc_records (
+          id, order_id, batch_id, checkpoint, measured_value, status,
+          inspector_name, inspector_email, notes, inspected_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(qc.id),
+          String(qc.order_id),
+          String(qc.batch_id ?? ''),
+          String(qc.checkpoint),
+          String(qc.measured_value ?? ''),
+          String(qc.status ?? 'Passed'),
+          String(qc.inspector_name),
+          String(qc.inspector_email),
+          String(qc.notes ?? ''),
+          String(qc.inspected_at),
+        ],
+      );
+    }
   });
 
   return {
@@ -1396,6 +1514,9 @@ export async function restoreDatabaseBackup(
       messages: messages.length,
       jamaica_material_costs: jamaica_material_costs.length,
       customer_projects: customer_projects.length,
+      quotations: quotations.length,
+      reservations: reservations.length,
+      mill_qc_records: mill_qc_records.length,
     },
   };
 }

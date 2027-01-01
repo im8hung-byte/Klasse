@@ -105,7 +105,15 @@ export async function sendTransactionalEmail(
   payload: {
     to: string;
     subject: string;
-    template: 'order-confirmation' | 'staff-alert' | 'yard-reply' | 'password-reset';
+    template:
+      | 'order-confirmation'
+      | 'staff-alert'
+      | 'yard-reply'
+      | 'password-reset'
+      | 'quotation-confirmation'
+      | 'quotation-staff-alert'
+      | 'reservation-confirmation'
+      | 'reservation-staff-alert';
     textBody: string;
     safePreview: string;
   },

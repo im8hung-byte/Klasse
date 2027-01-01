@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   Check,
   Copy,
+  Download,
   FileText,
   FolderOpen,
   Layers,
@@ -25,7 +26,9 @@ import {
   SavedProject,
 } from '../lib/apiClient';
 import {
+  computeHouseMetrics,
   ConfigState,
+  createInitialConfig,
   HOUSE_PRESETS,
   HouseMetrics,
   PresetId,
@@ -54,6 +57,7 @@ interface CustomerDashboardWorkspaceProps {
   onDeleteProject: (projectId: string) => Promise<void>;
   onRequestQuoteForProject: (project: SavedProject) => void;
   onOpenPresetInStudio: (presetId: PresetId) => void;
+  onOpenQuotationInStudio?: (quotation: QuotationRecord) => void;
   onTrackOrder: (orderId: string, email: string) => void;
   onOpenCatalogue: () => void;
   onOpenStaffPortal: () => void;
@@ -84,6 +88,7 @@ export function CustomerDashboardWorkspace({
   onDeleteProject,
   onRequestQuoteForProject,
   onOpenPresetInStudio,
+  onOpenQuotationInStudio,
   onTrackOrder,
   onOpenCatalogue,
   onOpenStaffPortal,
@@ -151,13 +156,36 @@ export function CustomerDashboardWorkspace({
   };
 
   const handleCopyShare = async (project: SavedProject) => {
-    const url = `${window.location.origin}/api/projects/shared/${project.shareToken}`;
+    const url = `${window.location.origin}/studio?shared=${project.shareToken}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(project.id);
       window.setTimeout(() => setCopiedId(null), 2200);
     } catch {
-      setNotice(`Shareable JSON spec path: /api/projects/shared/${project.shareToken}`);
+      setNotice(`Shareable Studio URL: ${url}`);
+    }
+  };
+
+  const handleDownloadQuotationPdf = async (q: QuotationRecord) => {
+    try {
+      const cfg =
+        q.config ??
+        createInitialConfig((q.presetId in HOUSE_PRESETS ? q.presetId : 'base') as PresetId);
+      const qMetrics = computeHouseMetrics(cfg, siteSettings);
+      const { downloadArchitecturalPdfProposal } = await import('../lib/pdfProposal');
+      await downloadArchitecturalPdfProposal({
+        config: cfg,
+        metrics: qMetrics,
+        siteSettings,
+        hillsidePitchDeg: 14,
+        proposalRef: q.id,
+        validUntil: q.validUntil,
+        customerName: q.clientName,
+        customerEmail: q.email,
+      });
+      setNotice(`Downloaded 3-page Architectural Proposal PDF for ${q.id}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to generate PDF proposal.');
     }
   };
 
@@ -782,7 +810,7 @@ export function CustomerDashboardWorkspace({
               ) : (
                 <div className="divide-y divide-[#E3E5E2]">
                   {quotations.map((q) => (
-                    <div key={q.id} className="py-3 space-y-1 text-xs">
+                    <div key={q.id} className="py-3 space-y-2 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
                         <span className="font-semibold text-[#131314]">{q.id}</span>
                         <span className="text-[#1F6E43] font-semibold">{q.status}</span>
@@ -795,6 +823,27 @@ export function CustomerDashboardWorkspace({
                         <span className="font-semibold text-[#131314]">
                           {formatMoney(q.grandTotalJmd, siteSettings)}
                         </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          data-testid={`dashboard-quote-pdf-${q.id}`}
+                          onClick={() => void handleDownloadQuotationPdf(q)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] text-[11px] font-medium cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3 h-3" aria-hidden="true" />
+                          Download PDF
+                        </button>
+                        {onOpenQuotationInStudio && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenQuotationInStudio(q)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EFF1EE] text-[#131314] hover:bg-[#E3E5E2] text-[11px] font-medium cursor-pointer transition-colors"
+                          >
+                            Open in Studio
+                            <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -833,7 +882,7 @@ export function CustomerDashboardWorkspace({
                           className={`font-semibold ${
                             r.status === 'Cancelled'
                               ? 'text-[#B3261E]'
-                              : r.status === 'Confirmed'
+                              : r.status.startsWith('Confirmed') || r.status === 'In Mill Production'
                                 ? 'text-[#1F6E43]'
                                 : 'text-[#8F5B30]'
                           }`}

@@ -39,6 +39,7 @@ export interface ArchitecturalPdfOptions {
   hillsidePitchDeg: number;
   selectedParcel?: ParcelPreset | null;
   proposalRef?: string;
+  validUntil?: string;
   customerName?: string;
   customerEmail?: string;
   embedPhoto?: boolean;
@@ -202,7 +203,12 @@ export async function buildArchitecturalPdfDocument(
     margin,
     27.5,
   );
-  doc.text(`Architectural Proposal & Quotation  |  Ref ${proposalRef}  |  Issued ${dateStr}`, margin, 33.5);
+  const validitySegment = options.validUntil ? `  |  Valid Until ${options.validUntil.slice(0, 10)}` : '';
+  doc.text(
+    `Architectural Proposal & Quotation  |  Ref ${proposalRef}  |  Issued ${dateStr}${validitySegment}`,
+    margin,
+    33.5,
+  );
 
   // Right-aligned Obsidian Total Badge
   doc.setFillColor(19, 19, 20);

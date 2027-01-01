@@ -167,6 +167,9 @@ export async function createApp(customSqlitePath?: string) {
   const orderWriteRateLimit = createRateLimiter('order-write', 20, 15 * 60 * 1000);
   const orderLookupRateLimit = createRateLimiter('order-lookup', 30, 15 * 60 * 1000);
   const messageRateLimit = createRateLimiter('order-msg', 30, 15 * 60 * 1000);
+  const commercialWriteRateLimit = createRateLimiter('commercial-write', 20, 15 * 60 * 1000);
+  const commercialLookupRateLimit = createRateLimiter('commercial-lookup', 40, 15 * 60 * 1000);
+  const elevationRateLimit = createRateLimiter('site-elevation', 30, 15 * 60 * 1000);
 
   const makeOpaqueId = (prefix: string, bytes = 4) =>
     `${prefix}-${crypto.randomBytes(bytes).toString('hex').toUpperCase()}`;
@@ -1431,6 +1434,9 @@ export async function createApp(customSqlitePath?: string) {
       normalizeHouseConfigPayload,
       makeOpaqueId,
       getClientIp,
+      writeRateLimit: commercialWriteRateLimit,
+      lookupRateLimit: commercialLookupRateLimit,
+      elevationRateLimit,
     }),
   );
 
