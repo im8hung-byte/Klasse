@@ -359,10 +359,10 @@ export function StructuralEngineeringPanel({
               {/* Pier Reaction Upward Arrows */}
               <polygon points="112,188 107,196 117,196" fill="#1F6E43" />
               <polygon points="248,188 243,196 253,196" fill="#1F6E43" />
-              <text x="312" y="142" textAnchor="middle" fill="#131314" fontSize="8.5" fontFamily="monospace">
+              <text x="296" y="139" textAnchor="middle" fill="#131314" fontSize="8.5" fontWeight="600" fontFamily="monospace">
                 E: {Math.round(report.seismicBaseShearLbs / 1000 * 10) / 10}k lb
               </text>
-              <line x1="258" y1="145" x2="294" y2="145" stroke="#131314" strokeWidth="1.5" strokeDasharray="3 2" />
+              <line x1="258" y1="146" x2="334" y2="146" stroke="#131314" strokeWidth="1.5" strokeDasharray="3 2" />
             </svg>
           </div>
 

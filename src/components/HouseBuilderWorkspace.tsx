@@ -487,7 +487,7 @@ export function HouseBuilderWorkspace({
                 const next = !prev;
                 if (next) {
                   window.setTimeout(() => {
-                    pePanelAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    pePanelAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }, 60);
                 }
                 return next;
@@ -712,7 +712,7 @@ export function HouseBuilderWorkspace({
             inspectorCollapsed ? 'lg:col-span-12' : 'lg:col-span-8'
           } flex flex-col overflow-hidden rounded-[28px] border border-[#E3E5E2] bg-[#FFFFFF] shadow-[0_8px_28px_-12px_rgba(19,19,20,0.08)] transition-all`}
         >
-          <div className="h-[420px] sm:h-[490px] lg:h-[520px] xl:h-[545px] w-full relative bg-[#131314]">
+          <div className="aspect-[16/10] sm:aspect-auto sm:h-[490px] lg:h-[520px] xl:h-[545px] w-full relative bg-[#131314]">
             <RealityViewport360
               config={config}
               sunPreset={sunPreset}
@@ -1820,7 +1820,7 @@ export function HouseBuilderWorkspace({
       </div>
 
       {/* Collapsible ASCE 7-22 / JBC Structural Engineering PE Worksheet */}
-      <div ref={pePanelAnchorRef}>
+      <div ref={pePanelAnchorRef} className="scroll-mt-24">
         {(showPeCalcs || (builderSubMode === 'house' && layers.cutaway)) && (
           <StructuralEngineeringPanel
             config={config}

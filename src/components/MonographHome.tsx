@@ -12,6 +12,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import {
+  createInitialConfig,
   PIECE_CATALOGUE,
   PieceCode,
   PresetId,
@@ -126,27 +127,27 @@ export function MonographHome({
   return (
     <div className="bg-[#F7F8F7]">
       {/* === 1. GOOGLE CARBON EXPRESSIVE HERO (SOFT ORGANIC RADII · ZERO BLUE) === */}
-      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-10">
-        <div className="max-w-4xl mx-auto text-center space-y-5">
+      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-8">
+        <div className="max-w-4xl mx-auto text-center space-y-3">
           <p className="font-mono text-xs text-[#5E6063]">
             {[siteSettings.studioName, siteSettings.locationLabel, siteSettings.editionLabel]
               .filter(Boolean)
               .join(' · ')}
           </p>
 
-          <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-bold tracking-[-0.03em] text-[#131314] leading-[1.05]">
+          <h1 className="font-display text-3xl sm:text-5xl lg:text-[50px] font-bold tracking-[-0.03em] text-[#131314] leading-[1.04]">
             {siteSettings.heroHeadline}
           </h1>
 
-          <p className="text-sm sm:text-base text-[#5E6063] max-w-2xl mx-auto leading-relaxed">
+          <p className="text-sm sm:text-[15px] text-[#5E6063] max-w-2xl mx-auto leading-relaxed">
             {siteSettings.heroSubheadline}
           </p>
 
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+          <div className="pt-1 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={() => onOpenBuilder('base')}
-              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full text-xs sm:text-sm font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] shadow-[0_8px_24px_-8px_rgba(19,19,20,0.4)] transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] shadow-[0_8px_24px_-8px_rgba(19,19,20,0.4)] transition-all cursor-pointer whitespace-nowrap"
             >
               <Box className="w-4 h-4 text-[#D9A77A]" aria-hidden="true" />
               Open 3D Configurator
@@ -156,7 +157,7 @@ export function MonographHome({
             <button
               type="button"
               onClick={() => onOpenCatalogue()}
-              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#D8DBD7] text-[#131314] hover:bg-[#EFF1EE] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#D8DBD7] text-[#131314] hover:bg-[#EFF1EE] transition-colors cursor-pointer whitespace-nowrap"
             >
               Explore Cassette Index
             </button>
@@ -164,13 +165,13 @@ export function MonographHome({
         </div>
 
         {/* Sculptural Rounded Panorama Showcase Container */}
-        <div className="mt-9 rounded-[32px] bg-[#FFFFFF] border border-[#E3E5E2] p-2.5 sm:p-3 shadow-[0_20px_56px_-28px_rgba(19,19,20,0.16)]">
-          <div className="relative h-[360px] sm:h-[470px] lg:h-[550px] w-full rounded-[24px] overflow-hidden bg-[#131314]">
+        <div className="mt-5 rounded-[32px] bg-[#FFFFFF] border border-[#E3E5E2] p-2 sm:p-2.5 shadow-[0_20px_56px_-28px_rgba(19,19,20,0.16)]">
+          <div className="relative h-[300px] sm:h-[400px] lg:h-[475px] w-full rounded-[24px] overflow-hidden bg-[#131314]">
             <img
               src={activeHero.asset.src}
               alt={activeHero.asset.alt}
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover transition-opacity duration-500"
+              className="w-full h-full object-cover object-[50%_72%] transition-opacity duration-500"
             />
 
             {/* Optional Architectural Blueprint Datum Overlay */}
@@ -294,7 +295,7 @@ export function MonographHome({
             </div>
 
             <div
-              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-[#EFF1EE] self-start lg:self-auto shrink-0"
+              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-[#EFF1EE] self-start lg:self-auto shrink-0"
               role="tablist"
               aria-label="Architectural gallery views"
             >
@@ -664,70 +665,109 @@ export function MonographHome({
                         />
                       )}
 
-                      {activeTab === 'elevation' && (
-                        <div className="w-full h-full bg-[#F7F8F7] pt-11 pb-3.5 px-4 flex flex-col justify-between">
-                          <div className="flex items-center justify-between font-mono text-[9.5px] text-[#5E6063] px-1">
-                            <span>FRONT ELEVATION · {dossier.baysX} × 50&quot; BAYS</span>
-                            <span>H: 98&quot; + 26&quot; CLERESTORY</span>
-                          </div>
-                          <svg
-                            viewBox="0 0 360 124"
-                            className="w-full h-auto max-h-[120px]"
-                            role="img"
-                            aria-label={`${dossier.name} schematic front elevation`}
-                          >
-                            <polygon points="18,16 342,22 342,29 18,23" fill="#9AA0A6" stroke="#131314" strokeWidth="1" />
-                            {dossier.category !== 'repurpose' &&
-                              Array.from({ length: bayCount }).map((_, idx) => {
-                                const bw = 310 / bayCount;
+                      {activeTab === 'elevation' && (() => {
+                        const isRepurpose = dossier.category === 'repurpose';
+                        const isDeckKit = dossier.id === 'jh-06-deck';
+                        const frontBays = isRepurpose
+                          ? isDeckKit
+                            ? (['LV', 'LV', 'LV', 'LV'] as const)
+                            : Array.from({ length: bayCount }, () => 'SO' as const)
+                          : createInitialConfig(dossier.presetId, 'locked-timber').walls.front;
+                        const count = frontBays.length;
+                        const bw = 310 / Math.max(1, count);
+                        return (
+                          <div className="w-full h-full bg-[#F7F8F7] pt-11 pb-3 px-4 flex flex-col justify-between">
+                            <div className="flex items-center justify-between font-mono text-[9.5px] text-[#5E6063] px-1">
+                              <span>FRONT ELEVATION · {count} × 50&quot; BAYS</span>
+                              <span>
+                                {isRepurpose ? 'H: 98" MODULAR KIT' : 'H: 90" + 26" LEVEL CLERESTORY'}
+                              </span>
+                            </div>
+                            <svg
+                              viewBox="0 0 360 124"
+                              className="w-full h-auto max-h-[118px]"
+                              role="img"
+                              aria-label={`${dossier.name} true bay-by-bay front elevation`}
+                            >
+                              {!isRepurpose && (
+                                <>
+                                  {/* Strictly level mono-slope corrugated zinc roof fascia above timber frieze */}
+                                  <rect x="14" y="18" width="332" height="5" fill="#8C939A" stroke="#131314" strokeWidth="1" />
+                                  <rect x="20" y="23" width="320" height="5" fill="#B6804A" stroke="#7B4F28" strokeWidth="0.9" />
+                                  {/* Strictly level 50×26" upper clerestory row */}
+                                  {frontBays.map((_, idx) => (
+                                    <rect
+                                      key={`up-${idx}`}
+                                      x={25 + idx * bw}
+                                      y={28}
+                                      width={bw - 2}
+                                      height={18}
+                                      fill="#DCE4E8"
+                                      stroke="#7B4F28"
+                                      strokeWidth="1"
+                                    />
+                                  ))}
+                                </>
+                              )}
+                              {frontBays.map((code, idx) => {
+                                const x = 25 + idx * bw;
+                                const w = bw - 2;
+                                const fill =
+                                  code === 'GL'
+                                    ? '#E2E9EC'
+                                    : code === 'DR'
+                                      ? '#B88450'
+                                      : code === 'LV'
+                                        ? '#C7935E'
+                                        : '#D5A776';
                                 return (
-                                  <rect
-                                    key={`up-${idx}`}
-                                    x={25 + idx * bw}
-                                    y={29}
-                                    width={bw - 2}
-                                    height={18}
-                                    fill="#ECEEEB"
-                                    stroke="#8F5B30"
-                                    strokeWidth="1"
-                                  />
+                                  <g key={`lw-${idx}`}>
+                                    <rect
+                                      x={x}
+                                      y={isRepurpose ? 34 : 47}
+                                      width={w}
+                                      height={isRepurpose ? 70 : 57}
+                                      fill={fill}
+                                      stroke="#6E4420"
+                                      strokeWidth="1"
+                                    />
+                                    {code === 'LV' &&
+                                      Array.from({ length: 6 }).map((__, li) => (
+                                        <line
+                                          key={li}
+                                          x1={x + 2}
+                                          y1={(isRepurpose ? 42 : 55) + li * 8}
+                                          x2={x + w - 2}
+                                          y2={(isRepurpose ? 42 : 55) + li * 8}
+                                          stroke="#6E4420"
+                                          strokeWidth="0.85"
+                                        />
+                                      ))}
+                                    {code === 'DR' && (
+                                      <circle cx={x + w - 6} cy={isRepurpose ? 70 : 77} r="1.6" fill="#2A1D12" />
+                                    )}
+                                    <text
+                                      x={x + w / 2}
+                                      y={100}
+                                      textAnchor="middle"
+                                      fill="#3C2A1A"
+                                      fontSize="6.5"
+                                      fontWeight="600"
+                                      fontFamily="monospace"
+                                    >
+                                      {code}
+                                    </text>
+                                  </g>
                                 );
                               })}
-                            {Array.from({ length: bayCount }).map((_, idx) => {
-                              const bw = 310 / bayCount;
-                              const isGlass = idx % 3 === 1 && dossier.category !== 'repurpose';
-                              return (
-                                <g key={`lw-${idx}`}>
-                                  <rect
-                                    x={25 + idx * bw}
-                                    y={48}
-                                    width={bw - 2}
-                                    height={56}
-                                    fill={isGlass ? '#E3E5E2' : '#DFC39F'}
-                                    stroke="#7B4F28"
-                                    strokeWidth="1"
-                                  />
-                                  {idx % 3 === 2 && (
-                                    <line
-                                      x1={29 + idx * bw}
-                                      y1={58}
-                                      x2={21 + (idx + 1) * bw}
-                                      y2={58}
-                                      stroke="#7B4F28"
-                                      strokeWidth="0.8"
-                                      strokeDasharray="3 2"
-                                    />
-                                  )}
-                                </g>
-                              );
-                            })}
-                            <rect x="16" y="104" width="328" height="10" fill="#CFCBC2" stroke="#5E6063" strokeWidth="1" />
-                          </svg>
-                          <p className="font-mono text-[9.5px] text-[#5E6063] px-1 truncate">
-                            {dossier.elevationNote}
-                          </p>
-                        </div>
-                      )}
+                              <rect x="16" y="104" width="328" height="10" fill="#CFCBC2" stroke="#5E6063" strokeWidth="1" />
+                            </svg>
+                            <p className="font-mono text-[9px] text-[#5E6063] px-1 leading-snug">
+                              {dossier.elevationNote}
+                            </p>
+                          </div>
+                        );
+                      })()}
 
                       {activeTab === 'section' && (
                         <div className="w-full h-full bg-[#F7F8F7] pt-11 pb-3.5 px-4 flex flex-col justify-between">

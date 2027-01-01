@@ -93,9 +93,9 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '01 / 10',
     title: 'Base 40-ft Single-Story Compound & Detached Garage — Kingston Panorama',
     category: 'exterior',
-    imageSrc: '/src/assets/images/compound_base_sw_hero_true_1798760611764.jpg',
+    imageSrc: '/src/assets/images/compound_base_front_solid_dr_1798763374037.jpg',
     imageAlt:
-      'Plate 01: Angled SW three-quarter view of the strictly single-story 9×7 bay modular timber-cassette house on a low concrete curb with 9 front bays, receding left flank, level 50×26 inch clerestories beneath exposed 2×6 rafters, and 2%-fall zinc roof overlooking Kingston Harbour',
+      'Plate 01: Direct front elevation of the strictly single-story 9×7 bay modular timber-cassette house on a low concrete curb with 9 exact front bays including a flush solid oiled-cedar entry door, 9 strictly level 50×26 inch clerestories beneath exposed 2×6 rafters, and corrugated zinc roof overlooking Kingston Harbour',
     dimensionLock: 'Single-Story · 9 × 7 Bays · 50×90" Lower (98" Live) + Level 50×26" Upper · 15 ft Detached Garage',
     nonNegotiableRule:
       'Strictly single-story on a low concrete slab curb: 9 uniform lower bays (3 SO, 3 GL, 3 LV) aligned 1-to-1 beneath 9 strictly level rectangular 50×26" clerestories, exposed 2×6 rafters, mono-slope zinc roof, and a detached wood-built 2-car steel-post garage 15 ft away across lush lawn overlooking Kingston Harbour.',
@@ -189,9 +189,9 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '07 / 10',
     title: 'Living Hall Interior — True 50" Bays Framing Kingston Harbour',
     category: 'interior-mill',
-    imageSrc: '/src/assets/images/compound_base_interior_true_1798760613757.jpg',
+    imageSrc: '/src/assets/images/compound_base_interior_solid_dr_1798763376741.jpg',
     imageAlt:
-      'Plate 07: Sunlit interior living hall matching the 9-bay Base layout (3 LV · GL · DR · GL · 3 SO) beneath level 50×26 inch clerestories, exposed 2×6 rafters, and corrugated galvanized zinc underside',
+      'Plate 07: Sunlit interior living hall matching the 9-bay Base layout (3 LV · GL · flush solid cedar DR · GL · 3 SO) beneath level 50×26 inch clerestories wrapping cleanly around the corner, exposed 2×6 rafters, and corrugated galvanized zinc underside',
     dimensionLock: '50" Continuous Vertical Stiles · Exposed 2×6 Rafters · Corrugated Zinc Underside',
     nonNegotiableRule:
       'Interior walls honestly express uniform 50-inch flush recessed plywood cassettes (never exposed 16" wall studs) and continuous vertical 2×4 stiles every 50 inches supporting 1-to-1 level clerestories and exposed 2×6 rafters framing Kingston Harbour.',

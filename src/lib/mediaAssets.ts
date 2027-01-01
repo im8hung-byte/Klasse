@@ -21,15 +21,15 @@ export interface MediaAsset {
 
 export const HOUSE_MEDIA = {
   baseFlagship: {
-    src: '/src/assets/images/compound_base_sw_hero_true_1798760611764.jpg',
-    alt: 'Angled SW three-quarter photograph of the strictly single-story 9×7 bay modular timber-cassette house on a low concrete curb overlooking Kingston Harbour, showing all 9 front bays (3 SO · GL · DR · GL · 3 LV), receding left flank with louver and solid bays, level 50×26 inch clerestories directly under exposed 2×6 rafters and a sleek 2%-fall corrugated zinc roof, and detached 2-car steel-post garage 15 ft to the left',
-    caption: 'Base Single-Story Compound (9×7 Bays) · Angled SW 3/4 view showing 9 front bays, receding left flank, level 50×26" clerestories & detached 2-car garage.',
+    src: '/src/assets/images/compound_base_front_solid_dr_1798763374037.jpg',
+    alt: 'Wide direct front elevation photograph of the strictly single-story 9×7 bay modular timber-cassette house on a low concrete curb overlooking Kingston Harbour, showing all 9 front bays (3 SO · GL · flush solid cedar DR · GL · 3 LV), 9 strictly level rectangular 50×26 inch glass clerestories directly under exposed 2×6 rafters and a corrugated galvanized zinc roof, and detached 2-car steel-post garage 15 ft to the left',
+    caption: 'Base Single-Story Compound (9×7 Bays) · Direct front elevation showing 9 exact bays (3 SO·GL·DR·GL·3 LV), flush solid cedar door, level 50×26" clerestories & detached 2-car garage.',
     dimensions: '9 × 7 Bays · 37.5 × 29.2 ft · 15 ft detached garage',
   },
   interiorVista: {
-    src: '/src/assets/images/compound_base_interior_true_1798760613757.jpg',
-    alt: 'Interior living hall of the single-story 9-bay modular timber-cassette house looking straight out to Kingston Harbour with 3 horizontal louver bays, clear glass · entry door · clear glass center bays, 3 solid cedar plywood bays, level 50×26 inch clerestories, and exposed 2×6 rafters beneath corrugated galvanized zinc roofing',
-    caption: 'Living Hall Vista · Exact 9-bay interior layout (LV·GL·DR·GL·SO), exposed 2×6 rafters & corrugated galvanized zinc underside.',
+    src: '/src/assets/images/compound_base_interior_solid_dr_1798763376741.jpg',
+    alt: 'Interior living hall of the single-story 9-bay modular timber-cassette house looking straight out to Kingston Harbour with 3 horizontal louver bays, clear glass · flush solid oiled-cedar entry door · clear glass center bays, 3 solid cedar plywood bays, strictly level 50×26 inch clerestories wrapping cleanly onto the side wall, and exposed 2×6 rafters beneath corrugated galvanized zinc roofing',
+    caption: 'Living Hall Vista · Exact 9-bay interior layout (LV·GL·DR·GL·SO) with solid cedar entry door, level wrapped clerestories & corrugated zinc underside.',
     dimensions: '50" Interior Bay Rhythm · Zero Face Bolts',
   },
   miniVeranda: {
@@ -51,9 +51,9 @@ export const HOUSE_MEDIA = {
     dimensions: 'Continuous 2×4 Load Path · Zero Crane',
   },
   movingIn: {
-    src: '/src/assets/images/compound_interceptor_front_s_1798689261624.jpg',
-    alt: 'Wide pulled-back direct front elevation of the completed single-story 9-bay Jack’s Hill modular timber-cassette house on a low concrete curb across a lush green lawn with Kingston city, Kingston Harbour, and Blue Mountains behind, and the detached open wood-built 2-car steel-post garage 15 feet to the left on crushed gravel housing an unmarked gloss black slick-top Ford Police Interceptor Utility, Portimao Blue BMW G80 M3 Competition sedan (both with clear glass), and two off-road trail bikes',
-    caption: 'Stage 02 — Completed Compound · Exact 9-bay single-story facade (3 SO · GL · DR · GL · 3 LV) + detached 2-car garage 15 ft away overlooking Kingston.',
+    src: '/src/assets/images/compound_base_front_solid_dr_1798763374037.jpg',
+    alt: 'Wide pulled-back direct front elevation of the completed single-story 9-bay Jack’s Hill modular timber-cassette house on a low concrete curb across a lush green lawn with Kingston city, Kingston Harbour, and Blue Mountains behind, flush solid oiled-cedar entry door, 9 strictly level 50×26 inch glass clerestories, and detached open wood-built 2-car steel-post garage 15 feet to the left on crushed gravel housing an unmarked gloss black slick-top Ford Police Interceptor Utility, Portimao Blue BMW G80 M3 Competition sedan, and two off-road trail bikes',
+    caption: 'Stage 02 — Completed Compound · Exact 9-bay single-story facade (3 SO · GL · DR · GL · 3 LV) with solid cedar door + detached 2-car garage 15 ft away.',
     dimensions: '9 × 50" Elevation Rhythm · 1:1 Level Clerestory',
   },
   livingDusk: {
@@ -81,9 +81,9 @@ export const HOUSE_MEDIA = {
     dimensions: '7 × 4 Bays · 29.2 × 16.7 ft · Exact Sequence',
   },
   square40Pavilion: {
-    src: '/src/assets/images/preset_square40_mono_true_1798761359705.jpg',
-    alt: 'Southwest three-quarter photograph of the strictly single-story square modular timber-cassette pavilion with a single flat mono-slope corrugated zinc roof on parallel 2×6 rafters (no hip roof), level 50×26 inch clerestories, and alternating SO, LV, GL, and solid DR bays on a concrete curb over crushed limestone gravel',
-    caption: '40×40 Square Pavilion · True single mono-slope zinc roof on parallel 2×6 rafters (zero hipped corners); use Live 3D for exact full 9×9 bay grid.',
+    src: '/src/assets/images/preset_square40_9x9_fixed_1798763382427.jpg',
+    alt: 'Southwest three-quarter photograph of the strictly single-story square modular timber-cassette pavilion with a single flat mono-slope corrugated zinc roof on parallel 2×6 rafters (no hip roof), continuous level framed clear-glass 50×26 inch upper clerestories around both visible facades and corners, and exact 9-bay front facade with flush solid oiled-cedar entry door on a concrete curb over crushed limestone gravel',
+    caption: '40×40 Square Pavilion · Single mono-slope zinc roof, continuous framed glass 50×26" clerestories around corners & 9-bay front facade with solid cedar DR door.',
     dimensions: '9 × 9 Bays · 37.5 × 37.5 ft · Mono-Slope Study',
   },
   fenceRepurpose: {
@@ -200,23 +200,12 @@ export const REALITY_ORBIT_FRAMES: RealityOrbitFrame[] = [
   {
     id: 'hero-0',
     angleDeg: 0,
-    shortLabel: 'Hero 3/4',
-    compass: 'SW · 0°',
-    title: 'Angled SW 3/4 Compound Elevation & 15-ft Detached Garage',
-    subtitle: '9 front bays (3 SO·GL·DR·GL·3 LV) + receding left flank · level 50×26" clerestories under 2×6 rafters',
-    src: '/src/assets/images/compound_base_sw_hero_true_1798760611764.jpg',
-    alt: 'Angled SW three-quarter photograph of the strictly single-story 9×7 bay modular timber-cassette house showing 9 front bays and receding left flank with strictly level 50×26 inch clerestories sitting directly beneath exposed 2×6 rafters and a sleek 2%-fall zinc roof, plus detached 2-car garage overlooking Kingston Harbour',
-    frontBayPins: { startX: 48.8, endX: 83.6, startY: 67.5, endY: 60.5 },
-  },
-  {
-    id: 'front-90',
-    angleDeg: 90,
     shortLabel: 'Front',
-    compass: 'S · 90°',
+    compass: 'S · 0°',
     title: 'Direct Front Elevation & 15-ft Detached Gravel Garage',
-    subtitle: '9 uniform 50×90" bays + 9 level 50×26" uppers · slick-top Ford Interceptor, G80 M3 & 2 bikes',
-    src: '/src/assets/images/compound_interceptor_front_s_1798689261624.jpg',
-    alt: 'Wide pulled-back direct front elevation of the strictly single-story 9-bay Jack’s Hill modular timber-cassette house on a low concrete curb across a lush green tropical lawn overlooking Kingston Harbour and the Blue Mountains, with the detached open wood-built 2-car steel-post garage 15 feet to the left on crushed limestone gravel housing an unmarked gloss black slick-top Ford Police Interceptor Utility with clear glass, a Portimao Blue BMW G80 M3 Competition sedan with clear glass, and two off-road trail bikes together on the right',
+    subtitle: '9 exact 50×90" bays (3 SO·GL·DR·GL·3 LV) · solid cedar DR · 9 level 50×26" clerestories',
+    src: '/src/assets/images/compound_base_front_solid_dr_1798763374037.jpg',
+    alt: 'Wide pulled-back direct front elevation of the strictly single-story 9-bay Jack’s Hill modular timber-cassette house on a low concrete curb across a lush green tropical lawn overlooking Kingston Harbour and the Blue Mountains, with flush solid oiled-cedar entry door, 9 strictly level 50×26 inch glass clerestories, and the detached open wood-built 2-car steel-post garage 15 feet to the left on crushed limestone gravel housing an unmarked gloss black slick-top Ford Police Interceptor Utility, a Portimao Blue BMW G80 M3 Competition sedan, and two off-road trail bikes',
     frontBayPins: { startX: 43.4, endX: 91.5, startY: 68.5, endY: 68.5 },
   },
   {
@@ -235,9 +224,9 @@ export const REALITY_ORBIT_FRAMES: RealityOrbitFrame[] = [
     shortLabel: 'Aerial NW',
     compass: 'NW · 270°',
     title: 'Elevated Rear-Flank View & Blue Mountain Ridge',
-    subtitle: 'Single mono-slope zinc roof draining to 6" rear gutter · misty Blue Mountains behind (no north ocean)',
-    src: '/src/assets/images/base_aerial_nw_true_1798761361242.jpg',
-    alt: 'Elevated three-quarter rear-flank photograph of the strictly single-story modular timber-cassette house with sleek mono-slope corrugated zinc roof draining to a 6-inch galvanized rear gutter, louvered SV rear bays, flank louver/glass rhythm, detached 2-car carport on gravel, and misty Blue Mountain ridges behind',
+    subtitle: 'Single mono-slope zinc roof draining to 6" rear gutter · clean SV vents · wrapped glass clerestories',
+    src: '/src/assets/images/base_aerial_nw_fixed_1798763380841.jpg',
+    alt: 'Elevated three-quarter rear-flank photograph of the strictly single-story modular timber-cassette house with sleek mono-slope corrugated zinc roof draining to a 6-inch galvanized rear gutter, louvered SV rear bays, solid oiled-cedar rear door, continuous level framed 50×26 inch glass clerestories wrapping onto the side wall, detached 2-car carport on gravel, and misty Blue Mountain ridges behind',
   },
 ];
 
@@ -247,8 +236,8 @@ export const REALITY_SPECIAL_VIEWS = {
     shortLabel: 'Aerial NW',
     title: 'Elevated Rear-Flank View, Mono-Slope Roof & Blue Mountains',
     subtitle: 'Level 50×26" clerestories beneath a single 2%-fall corrugated zinc roof draining to the 6" rear gutter',
-    src: '/src/assets/images/base_aerial_nw_true_1798761361242.jpg',
-    alt: 'Elevated three-quarter rear-flank overview of the strictly single-story modular timber-cassette house with mono-slope corrugated zinc roof, louvered SV rear bays, detached 2-car carport, and misty Blue Mountain ridges',
+    src: '/src/assets/images/base_aerial_nw_fixed_1798763380841.jpg',
+    alt: 'Elevated three-quarter rear-flank overview of the strictly single-story modular timber-cassette house with mono-slope corrugated zinc roof, louvered SV rear bays, solid cedar door, wrapped level glass clerestories, detached 2-car carport, and misty Blue Mountain ridges',
   },
   inside: {
     id: 'inside',

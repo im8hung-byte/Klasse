@@ -889,7 +889,10 @@ export function App() {
             <span className="w-8 h-8 rounded-full bg-[#282A2C] flex items-center justify-center shrink-0 group-hover:bg-[#383A3D] transition-colors">
               <CassetteEmblemIcon className="w-4 h-4 text-[#D9A77A]" />
             </span>
-            <span className="font-display text-xs sm:text-sm font-semibold tracking-tight text-white group-hover:text-[#D9A77A] transition-colors truncate">
+            <span className="sm:hidden font-display text-[13px] font-semibold tracking-tight text-white whitespace-nowrap">
+              Modular Timber
+            </span>
+            <span className="hidden sm:inline font-display text-sm font-semibold tracking-tight text-white group-hover:text-[#D9A77A] transition-colors whitespace-nowrap">
               {siteSettings.brandName}
             </span>
           </button>

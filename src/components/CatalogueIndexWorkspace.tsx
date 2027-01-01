@@ -116,7 +116,7 @@ export function CatalogueIndexWorkspace({
 
         {/* Category Filter Tabs */}
         <div
-          className="inline-flex flex-wrap items-center gap-1 bg-[#EFF1EE] p-1 rounded-full border border-[#E3E5E2] self-start lg:self-auto"
+          className="inline-flex flex-wrap items-center gap-1 bg-[#EFF1EE] p-1 rounded-2xl sm:rounded-full border border-[#E3E5E2] self-start lg:self-auto"
           role="tablist"
           aria-label="Filter cassette categories"
         >
@@ -156,11 +156,11 @@ export function CatalogueIndexWorkspace({
             Chassis Datum: 50&quot; Module · 0.502&quot; Dado · Zero Face Bolts
           </p>
         </div>
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
           {ALL_CODES.map((code) => {
             const piece = PIECE_CATALOGUE[code];
             const qty = bag[code] ?? 0;
-            const frameDim = code === 'UP' ? '50×26"' : '50×98"';
+            const frameDim = code === 'UP' ? '50×26"' : '50×90/98"';
             return (
               <button
                 key={`pad-${code}`}
@@ -169,7 +169,7 @@ export function CatalogueIndexWorkspace({
                 className={`group rounded-2xl border p-3 text-left transition-all cursor-pointer ${
                   qty > 0
                     ? 'bg-[#131314] text-[#F2F3F1] border-[#131314] shadow-sm'
-                    : 'bg-[#EFF1EE] text-[#131314] border-transparent hover:border-[#131314]/30 hover:bg-[#FFFFFF]'
+                    : 'bg-[#F7F8F7] text-[#131314] border-[#D6D9D5] hover:border-[#131314] hover:bg-[#FFFFFF]'
                 }`}
               >
                 <div className="flex items-center justify-between">

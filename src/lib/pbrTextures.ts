@@ -670,7 +670,7 @@ export function createHillsideMeadowPbr(anisotropy = 4): PbrTextureSet {
   bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext('2d')!;
 
-  cCtx.fillStyle = '#4B633B';
+  cCtx.fillStyle = '#5A7F3E';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#707070';
   bCtx.fillRect(0, 0, size, size);
@@ -1186,13 +1186,13 @@ export function createSkyDomeTexture(
   > = {
     morning: {
       stops: [
-        [0.0, '#4682BF'],
-        [0.22, '#6BA3D6'],
-        [0.4, '#AACCE7'],
-        [0.5, '#E4ECF0'],
-        [0.57, '#F5EFE2'],
-        [0.68, '#7A967E'],
-        [1.0, '#495E4B'],
+        [0.0, '#3675BA'],
+        [0.22, '#5998D1'],
+        [0.4, '#88BDE6'],
+        [0.5, '#C8DFEF'],
+        [0.57, '#E8EBEC'],
+        [0.68, '#769878'],
+        [1.0, '#496348'],
       ],
       sunU: 0.72,
       sunV: 0.38,
@@ -1204,13 +1204,13 @@ export function createSkyDomeTexture(
     },
     midday: {
       stops: [
-        [0.0, '#2B6CB0'],
-        [0.22, '#4F94D4'],
-        [0.42, '#9AC9EC'],
-        [0.51, '#DCECF8'],
-        [0.58, '#E3EDF2'],
-        [0.68, '#6B8A6E'],
-        [1.0, '#425A44'],
+        [0.0, '#2260A8'],
+        [0.22, '#3E84C9'],
+        [0.42, '#79B6E8'],
+        [0.51, '#BEDDF4'],
+        [0.58, '#DCE8EE'],
+        [0.68, '#668C68'],
+        [1.0, '#415E42'],
       ],
       sunU: 0.56,
       sunV: 0.24,

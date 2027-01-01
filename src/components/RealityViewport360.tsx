@@ -1773,18 +1773,18 @@ export function RealityViewport360({
       {/* Measured Edge Contrast Scrims (Keep Daylight Clean, Protect HUD Contrast) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 z-10 bg-gradient-to-b from-black/58 via-black/22 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-16 sm:h-24 z-10 bg-gradient-to-b from-black/52 via-black/18 to-transparent"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-28 z-10 bg-gradient-to-t from-black/72 via-black/28 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-20 z-10 bg-gradient-to-t from-black/58 via-black/18 to-transparent"
       />
 
-      {/* Top HUD Bar: Two-Tier Google Carbon Floating Capsule Layout (Zero Clipping) */}
-      <div className="absolute top-3.5 inset-x-4 z-20 flex flex-col gap-2 pointer-events-none">
+      {/* Top HUD Bar: Compact Scrollable Mobile / Two-Tier Google Carbon Desktop */}
+      <div className="absolute top-2 inset-x-2 sm:top-3.5 sm:inset-x-4 z-20 flex flex-col gap-1.5 sm:gap-2 pointer-events-none">
         {/* Row 1: Compact Compass Capsule + Right Utility Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto inline-flex items-center gap-x-2 text-[11px] font-mono text-[#F2F3F1] bg-[#131314]/88 backdrop-blur-md border border-white/15 rounded-full px-3.5 py-1.5 max-w-full shadow-lg">
+        <div className="flex flex-nowrap sm:flex-wrap items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="pointer-events-auto shrink-0 inline-flex items-center gap-x-1.5 sm:gap-x-2 text-[10px] sm:text-[11px] font-mono text-[#F2F3F1] bg-[#131314]/88 backdrop-blur-md border border-white/15 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 shadow-lg">
             <span className="inline-flex items-center gap-1.5 shrink-0">
               <Compass className="w-3.5 h-3.5 text-[#D9A77A] shrink-0" aria-hidden="true" />
               <span className="font-semibold">Reality 360°</span>
@@ -1835,7 +1835,7 @@ export function RealityViewport360({
           </div>
 
           {/* Top-Right Google Carbon Capsule Controls */}
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 max-w-full">
+          <div className="pointer-events-auto shrink-0 flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5">
             {/* Photo ↔ Live 3D Seamless Engine Switcher */}
             {viewMode !== 'inside' && (
               <div
@@ -1961,7 +1961,7 @@ export function RealityViewport360({
               </button>
             )}
 
-            <div className="flex items-center rounded-full bg-[#131314]/88 border border-white/15 overflow-hidden px-0.5">
+            <div className="hidden sm:flex items-center rounded-full bg-[#131314]/88 border border-white/15 overflow-hidden px-0.5">
               <button
                 type="button"
                 onClick={() => applyZoom(zoom - 0.35)}
@@ -2005,8 +2005,8 @@ export function RealityViewport360({
           </div>
         </div>
 
-        {/* Row 2: Full-Width Camera Stations & Inside / Blue Hour Switcher (Zero Clipping) */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+        {/* Row 2: Full-Width Camera Stations & Inside / Blue Hour Switcher (Single-Row Scroll on Mobile) */}
+        <div className="pointer-events-auto flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {isBaseFullOrbit ? (
             <div
               className="flex items-center p-0.5 rounded-full bg-[#131314]/88 backdrop-blur-md border border-white/15"
@@ -2306,14 +2306,12 @@ export function RealityViewport360({
               </button>
             ))}
         </div>
-      ) : (!isLive3DMode && (hoveredSlot || equippedDock || (!hasInteracted && facadePlane))) ? (
-        <div className="pointer-events-none absolute bottom-[82px] left-1/2 -translate-x-1/2 z-20 max-w-[92%]">
-          <p className="font-mono text-[10px] sm:text-[11px] text-[#F2F3F1] bg-[#131314]/88 backdrop-blur-md border border-white/15 rounded-2xl sm:rounded-full px-3 sm:px-3.5 py-1 text-center sm:whitespace-nowrap shadow-md">
+      ) : (!isLive3DMode && (hoveredSlot || equippedDock)) ? (
+        <div className="hidden sm:block pointer-events-none absolute bottom-[74px] left-1/2 -translate-x-1/2 z-20 max-w-[92%]">
+          <p className="font-mono text-[10px] sm:text-[11px] text-[#F2F3F1] bg-[#131314]/88 backdrop-blur-md border border-white/15 rounded-full px-3.5 py-1 text-center whitespace-nowrap shadow-md">
             {hoveredSlot
               ? `${hoveredSlot.title} · Locked ${hoveredSlot.dims} · 0.502" dado · M12 edge-bolt · Click to Genie-swap`
-              : equippedDock
-                ? `Equipped ${equippedDock.code} (${equippedDock.shortName}) · Click any ${equippedDock.targetVariantLabel} slot to Genie-swap`
-                : 'Tap any cassette slot — or pick from the Carbon Dock below'}
+              : `Equipped ${equippedDock!.code} (${equippedDock!.shortName}) · Click any ${equippedDock!.targetVariantLabel} slot to Genie-swap`}
           </p>
         </div>
       ) : null}
@@ -2322,9 +2320,9 @@ export function RealityViewport360({
       {viewMode !== 'inside' && !isLive3DMode && (
       <div
         data-testid="reality-macos-dock"
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[82%]"
+        className="hidden sm:block absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[82%]"
       >
-        <div className="flex items-end gap-2 px-3.5 py-2 rounded-[22px] bg-[#131314]/88 backdrop-blur-md border border-white/15 shadow-[0_14px_34px_rgba(0,0,0,0.55)] overflow-x-auto">
+        <div className="flex items-end gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-[18px] sm:rounded-[22px] bg-[#131314]/88 backdrop-blur-md border border-white/15 shadow-[0_14px_34px_rgba(0,0,0,0.55)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {REALITY_DOCK_CASSETTES.map((item) => {
             const isEquipped = equippedDock?.code === item.code;
             const isBouncing = bouncingDockIdxs.includes(item.dockIndex);
@@ -2362,7 +2360,7 @@ export function RealityViewport360({
                         ? 'translateY(-3px) scale(1.08)'
                         : 'translateY(0) scale(1)',
                   }}
-                  className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl overflow-hidden border transition-transform duration-150 ease-out cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A77A] ${
+                  className={`relative w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl overflow-hidden border transition-transform duration-150 ease-out cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A77A] ${
                     isEquipped
                       ? 'border-[#D9A77A] ring-2 ring-[#D9A77A] shadow-lg'
                       : 'border-white/20 hover:border-white'

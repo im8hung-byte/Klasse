@@ -433,7 +433,7 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
     baysX: 7,
     baysZ: 4,
     defaultUpperRow: true,
-    defaultUpperMode: 'front-only',
+    defaultUpperMode: 'perimeter',
     defaultFloor: 'slab',
     defaultRoof: true,
     verandaNote: '7 × 50" = 29 ft 2 in long by 4 × 50" = 16 ft 8 in deep.',
@@ -455,7 +455,7 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
     baysX: 9,
     baysZ: 7,
     defaultUpperRow: true,
-    defaultUpperMode: 'front-only',
+    defaultUpperMode: 'perimeter',
     defaultFloor: 'slab',
     defaultRoof: true,
     verandaNote:
@@ -1100,7 +1100,7 @@ export function computeHouseMetrics(
       (baysZ >= 5 ? 36480 : 18240);
     const gutterDisplayLengths = Math.max(1, Math.ceil(frontSpanFt / 10));
     bomItems.push({
-      label: `Rear 6" half-round galvanized gutter & downpipe kit (${gutterDisplayLengths} × 10 ft)`,
+      label: `6" galvanized gutter kit (${gutterDisplayLengths}×10 ft)`,
       quantity: 1,
       unitPriceJmd: gutterHardwareJmd,
       subtotalJmd: gutterHardwareJmd,

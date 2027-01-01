@@ -39,7 +39,7 @@ const ALBUM_STAGES: AlbumStage[] = [
   {
     id: 'moving-in',
     index: '02',
-    title: 'Completed Compound',
+    title: 'Completed',
     timeOfDay: 'Daylight Panorama',
     imageSrc: HOUSE_MEDIA.movingIn.src,
     alt: HOUSE_MEDIA.movingIn.alt,

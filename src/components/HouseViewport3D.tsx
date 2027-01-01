@@ -793,8 +793,8 @@ export function HouseViewport3D({
       }
     > = {
       morning: {
-        fog: 0xdce6ee,
-        fogDensity: 0.0036,
+        fog: 0xd0e4f2,
+        fogDensity: 0.002,
         sunPos: [24, 17, 16],
         sunColor: 0xfff3de,
         sunInt: 2.85,
@@ -809,8 +809,8 @@ export function HouseViewport3D({
         exposure: 1.08,
       },
       midday: {
-        fog: 0xd4e5f3,
-        fogDensity: 0.0024,
+        fog: 0xc2def2,
+        fogDensity: 0.0014,
         sunPos: [12, 32, 14],
         sunColor: 0xfffcf6,
         sunInt: 3.1,
@@ -1637,7 +1637,7 @@ export function HouseViewport3D({
     }
 
     // Detached simple wood-built 2-car steel-post garage strictly 15 feet left of the single-story house
-    if (includeDetachedGarage) {
+    if (includeDetachedGarage && !foundationOnly) {
       const garageResult = buildDetachedSteelPostGarage(
         widthM,
         depthM,
@@ -1717,29 +1717,7 @@ export function HouseViewport3D({
       }
     }
 
-    // Cantilevered oiled-cedar veranda platform & safety rail on wide builds
-    if (!foundationOnly && !isSingleLine && baysX >= 6 && placementMode === 'hillside') {
-      const deckW = 1.65;
-      const deckD = depthM * 0.72;
-      const deckX = widthM / 2 + deckW / 2 + 0.06;
-      const sideDeck = new THREE.Mesh(
-        new THREE.BoxGeometry(deckW, 0.16, deckD),
-        materials.cedarFrame,
-      );
-      sideDeck.position.set(deckX, floorTopY - 0.08, 0);
-      sideDeck.castShadow = cast;
-      sideDeck.receiveShadow = recv;
-      foundationGroup.add(sideDeck);
-
-      for (const cz of [-0.55, 0.72]) {
-        const chair = buildMinimalistTimberChair(materials, cast);
-        chair.position.set(deckX, floorTopY + 0.01, cz);
-        chair.rotation.y = Math.PI * 0.35;
-        foundationGroup.add(chair);
-      }
-    }
-
-    // Optional Deck / Fence Context Modes
+    // Optional Deck / Fence Context Modes (zero unsolicited side deck on Base hillside residence)
     if (placementMode === 'deck') {
       const deckVeranda = new THREE.Mesh(
         new THREE.BoxGeometry(widthM + 0.4, 0.12, 2.35),

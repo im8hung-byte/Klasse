@@ -691,9 +691,9 @@ export async function initDatabaseSchema(
         'St Andrew',
         '142 Jack’s Hill Rd, St. Andrew',
         'house',
-        'Base · 9×7 Bays (50×98 Live)',
-        38,
-        2658660,
+        'Base · 9×7 Bays (50×90 Locked Timber)',
+        100,
+        2193257,
         'Concrete slab cured; two-person track carry 120m from road.',
         'Mill Fabrication',
         65,
@@ -709,8 +709,8 @@ export async function initDatabaseSchema(
         'Long Bay Ridge, Portland',
         'house',
         'Hall · 7×4 Bays (50×90 Locked Timber)',
-        29,
-        1532944,
+        65,
+        1467597,
         'Stepped concrete block curb verified level; coastal hurricane tie-downs requested.',
         'Dispatch',
         85,
@@ -733,13 +733,13 @@ export async function initDatabaseSchema(
     const seedBatches = [
       [
         'JH-04A',
-        'Base (38 pcs · 9×7 Bays)',
+        'Base (100 pcs · 9×7 Bays)',
         'JH-8842',
         'Mark Harrison',
         'St Andrew',
         'bay-01',
-        38,
-        2658660,
+        100,
+        2193257,
         84,
         'In Progress',
         'Shift A',
@@ -750,13 +750,13 @@ export async function initDatabaseSchema(
       ],
       [
         'JH-11C',
-        'Hall (29 pcs · 7×4 Bays)',
+        'Hall (65 pcs · 7×4 Bays)',
         'JH-8839',
         'Devon Campbell',
         'Portland',
         'bay-02',
-        29,
-        1532944,
+        65,
+        1467597,
         62,
         'In Progress',
         'Shift A',
@@ -767,13 +767,13 @@ export async function initDatabaseSchema(
       ],
       [
         'JH-19B',
-        'Mini (14 wall / 26 total)',
+        'Mini (14 wall / 36 total)',
         'JH-8835',
         'Nadine Reid',
         'St Ann',
         'bay-03',
-        26,
-        830578,
+        36,
+        828743,
         76,
         'In Progress',
         'Shift A',
@@ -784,13 +784,13 @@ export async function initDatabaseSchema(
       ],
       [
         'JH-204',
-        'Front Pavilion (10 pcs · 5 Bays)',
+        'Front Pavilion (15 pcs · 5 Bays)',
         'JH-8828',
         'Alastair Clarke',
         'Manchester',
         'bay-04',
-        10,
-        412032,
+        15,
+        404042,
         100,
         'Ready',
         'Shift B',
@@ -818,7 +818,7 @@ export async function initDatabaseSchema(
         'coordinator',
         'Sarah Vance · Project Coordinator',
         '09:15',
-        'Good morning Mark — your 38 wall cassettes passed Bay 02 groove tolerance check (0.502 in). Ready for edge-bolt prep tomorrow.',
+        'Good morning Mark — your 32 lower wall cassettes, 32 clerestories, and 36 roof cassettes passed Bay 02 groove tolerance check (0.502 in). Ready for edge-bolt prep tomorrow.',
         '2026-12-26T09:15:00Z',
       ],
       [
@@ -840,4 +840,34 @@ export async function initDatabaseSchema(
       );
     }
   }
+
+  // Reconcile exact legacy demo seed rows in pre-existing databases without touching user data
+  await db.run(
+    `UPDATE orders SET summary_title = 'Base · 9×7 Bays (50×90 Locked Timber)', cassette_count = 100, total_jmd = 2193257
+     WHERE id = 'JH-8842' AND total_jmd = 2658660`,
+  );
+  await db.run(
+    `UPDATE orders SET cassette_count = 65, total_jmd = 1467597
+     WHERE id = 'JH-8839' AND total_jmd = 1532944`,
+  );
+  await db.run(
+    `UPDATE factory_batches SET title = 'Base (100 pcs · 9×7 Bays)', cassette_count = 100, estimated_jmd = 2193257
+     WHERE id = 'JH-04A' AND estimated_jmd = 2658660`,
+  );
+  await db.run(
+    `UPDATE factory_batches SET title = 'Hall (65 pcs · 7×4 Bays)', cassette_count = 65, estimated_jmd = 1467597
+     WHERE id = 'JH-11C' AND estimated_jmd = 1532944`,
+  );
+  await db.run(
+    `UPDATE factory_batches SET title = 'Mini (14 wall / 36 total)', cassette_count = 36, estimated_jmd = 828743
+     WHERE id = 'JH-19B' AND estimated_jmd = 830578`,
+  );
+  await db.run(
+    `UPDATE factory_batches SET title = 'Front Pavilion (15 pcs · 5 Bays)', cassette_count = 15, estimated_jmd = 404042
+     WHERE id = 'JH-204' AND estimated_jmd = 412032`,
+  );
+  await db.run(
+    `UPDATE messages SET body = 'Good morning Mark — your 32 lower wall cassettes, 32 clerestories, and 36 roof cassettes passed Bay 02 groove tolerance check (0.502 in). Ready for edge-bolt prep tomorrow.'
+     WHERE id = 'msg-1' AND body LIKE '%38 wall cassettes%'`,
+  );
 }

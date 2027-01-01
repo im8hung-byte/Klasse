@@ -307,19 +307,19 @@ export function buildDetachedSteelPostGarage(
   zincSheet.receiveShadow = recv;
   roofPitchGroup.add(zincSheet);
 
-  // Clean cedar fascia boards around perimeter of garage roof
+  // Crisp galvanized drip-edge trim along garage zinc roof perimeter (keeps exposed cedar rafters visible)
   const frontFascia = new THREE.Mesh(
-    new THREE.BoxGeometry(gw + roofOverhangSide * 2 + 0.04, 0.2, 0.04),
-    sharedMats.cedarFrame,
+    new THREE.BoxGeometry(gw + roofOverhangSide * 2 + 0.04, 0.055, 0.035),
+    sharedMats.zincRoof,
   );
-  frontFascia.position.set(0, 0.05, roofSlopeLen / 2 + 0.01);
+  frontFascia.position.set(0, 0.125, roofSlopeLen / 2 + 0.012);
   roofPitchGroup.add(frontFascia);
 
   const rearFascia = new THREE.Mesh(
-    new THREE.BoxGeometry(gw + roofOverhangSide * 2 + 0.04, 0.2, 0.04),
-    sharedMats.cedarFrame,
+    new THREE.BoxGeometry(gw + roofOverhangSide * 2 + 0.04, 0.055, 0.035),
+    sharedMats.zincRoof,
   );
-  rearFascia.position.set(0, 0.05, -roofSlopeLen / 2 - 0.01);
+  rearFascia.position.set(0, 0.125, -roofSlopeLen / 2 - 0.012);
   roofPitchGroup.add(rearFascia);
 
   // Warm recessed under-beam LED puck lights
