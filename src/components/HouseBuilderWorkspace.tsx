@@ -501,7 +501,11 @@ export function HouseBuilderWorkspace({
             }`}
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="tabular-nums">PE Calcs · {Math.round(peReport.maxUtilizationPct)}%</span>
+            <span className="tabular-nums">
+              {config.walls.right.length === 0
+                ? 'PE Calcs · Open Run'
+                : `PE Calcs · ${Math.round(peReport.maxUtilizationPct)}%`}
+            </span>
           </button>
 
           <button

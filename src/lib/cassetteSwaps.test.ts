@@ -101,7 +101,7 @@ test('all 6 architectural configurations and both specs initialize synchronized 
       assert.ok(plane.floorHeightPct > 2);
       assert.equal(plane.photoLocked, true, `Expected ${presetId} front elevation to be photo-locked`);
 
-      if (presetId === 'base' || presetId === 'square-40') {
+      if (presetId === 'square-40') {
         assert.ok(plane.secondaryPlane, `Expected dual-wall secondary left flank plane on ${presetId}`);
         assert.ok(plane.secondaryPlane.quad, `Expected 4-corner quad on ${presetId} secondaryPlane`);
         assert.equal(plane.secondaryPlane.wallSide, 'left');
@@ -109,6 +109,18 @@ test('all 6 architectural configurations and both specs initialize synchronized 
           Number((plane.secondaryPlane.leftPct + plane.secondaryPlane.widthPct).toFixed(1)),
           Number(plane.leftPct.toFixed(1)),
           `Secondary left flank right edge must meet primary front plane left corner cleanly on ${presetId}`,
+        );
+      }
+
+      if (presetId === 'base') {
+        const aerialPlane = getRealityFacadePlane(presetId, 'aerial-270', 'orbit', 'rear');
+        assert.ok(aerialPlane?.secondaryPlane, 'Expected dual-wall secondary left flank plane on base aerial-270');
+        assert.ok(aerialPlane.secondaryPlane.quad, 'Expected 4-corner quad on base aerial-270 secondaryPlane');
+        assert.equal(aerialPlane.secondaryPlane.wallSide, 'left');
+        assert.equal(
+          Number((aerialPlane.leftPct + aerialPlane.widthPct).toFixed(1)),
+          Number(aerialPlane.secondaryPlane.leftPct.toFixed(1)),
+          'Base aerial-270 rear wall right edge must meet left flank left corner cleanly',
         );
       }
 

@@ -1,4 +1,4 @@
-import { PresetId } from './cassetteMath';
+import { computeHouseMetrics, createInitialConfig, PresetId } from './cassetteMath';
 import { formatMoney, SiteSettings } from './siteSettings';
 
 export type DossierCategory = 'all' | 'residence' | 'pavilion' | 'repurpose';
@@ -49,7 +49,7 @@ export const SENSORY_MATERIALS: SensoryMaterialStory[] = [
     id: 'oiled-cedar',
     code: 'MAT-01',
     name: 'Oiled Cedar Plywood & 2×4 Stiles',
-    origin: 'Kiln-dried SPF #2 chassis · ½" structural cedar-faced ply',
+    origin: 'KD treated SYP #2 chassis · ½" structural cedar-faced ply',
     finishSpec: '0.502" CNC inner dado · Zero exterior face fasteners',
     sensoryNote:
       'Warm matte timber grain set flush inside recessed shadow-line stiles. Absorbs bright midday glare on high St. Andrew ridges and warms under evening light.',
@@ -62,7 +62,7 @@ export const SENSORY_MATERIALS: SensoryMaterialStory[] = [
     id: 'galvanized-zinc',
     code: 'MAT-02',
     name: '26-Ga Corrugated Galvanized Zinc',
-    origin: 'Two-groove weather-lap roof cassettes · 6" rear PVC gutter',
+    origin: 'Two-groove weather-lap roof cassettes · 6" rear half-round galvanized gutter',
     finishSpec: 'Mono-slope roof plane decoupled above level 50×26" frieze',
     sensoryNote:
       'Fine silver-grey spangle reflects tropical solar gain while carrying steady rain music cleanly toward the rear rainwater collector.',
@@ -93,17 +93,17 @@ export const PROJECT_DOSSIERS: ProjectDossier[] = [
     presetId: 'base',
     name: 'Base Residence',
     category: 'residence',
-    spanLabel: '9 × 7 Bays · 40 ft Span',
-    frameRule: '50 × 98 in lower · 50 × 26 in level clerestory',
+    spanLabel: '9 × 7 Bays · 37.5 × 29.2 ft (40 ft Curb)',
+    frameRule: '50 × 90 in lower (98" Live) · 50 × 26 in level clerestory',
     baysX: 9,
     baysZ: 7,
     wallPieces: 32,
-    totalPieces: 127,
+    totalPieces: 100,
     priceKey: 'base',
     photoKey: 'baseFlagship',
     summary:
-      'Flagship hillside family residence (32 lower perimeter bays + 9 level front clerestories + modular roof & floor assemblies) sized cleanly inside a 40-ft concrete curb.',
-    elevationNote: '37.5 ft timber frame centered on 40 ft curb · alternating GL, LV, SO bays.',
+      'Flagship hillside family residence (32 lower perimeter bays + 32 level perimeter clerestories + 36 modular 50×90" roof cassettes) sized cleanly inside a 40-ft concrete curb.',
+    elevationNote: '37.5 ft timber frame centered on 40 ft curb · front: 3 SO · GL · DR · GL · 3 LV.',
     sectionNote: 'Mono-slope zinc roof clearing level 26" clerestory · 2% rear gutter fall.',
     repurposePath: 'Expandable to 9×9 Square or separable into two independent Mini pavilions.',
     exclusions: 'Excludes site grading, hillside carry haulage, concrete slab/piers, and tax.',
@@ -115,16 +115,16 @@ export const PROJECT_DOSSIERS: ProjectDossier[] = [
     name: 'Hall Pavilion',
     category: 'pavilion',
     spanLabel: '7 × 4 Bays · 29.2 × 16.7 ft',
-    frameRule: '50 × 98 in lower · full glazed coastal flank',
+    frameRule: '50 × 90 in lower (98" Live) · 22 perimeter clerestories',
     baysX: 7,
     baysZ: 4,
-    wallPieces: 29,
-    totalPieces: 64,
+    wallPieces: 22,
+    totalPieces: 65,
     priceKey: 'hall',
     photoKey: 'hallPavilion',
     summary:
-      'Wide open-plan timber hall with one full long elevation glazed toward the mountain vista, exposed 2×6 rafters, rear gutter, and corner tubes.',
-    elevationNote: '7 consecutive 50" bays facing Kingston Harbour · uninterrupted trade-wind crossflow.',
+      'Wide open-plan timber hall (22 lower walls + 22 level clerestories + 21 modular roof cassettes) showing the exact 7-bay Kingston Harbour elevation (GL · GL · DR · GL · GL · LV · SO).',
+    elevationNote: '7 consecutive 50" bays facing Kingston Harbour · unobstructed trade-wind crossflow.',
     sectionNote: '16.7 ft clear interior span · zero interior load-bearing partitions required.',
     repurposePath: 'Accepts +2 bays along width to step directly up to Base Residence geometry.',
     exclusions: 'Excludes site grading, hillside carry haulage, concrete piers, and tax.',
@@ -136,16 +136,16 @@ export const PROJECT_DOSSIERS: ProjectDossier[] = [
     name: 'Mini Pavilion',
     category: 'pavilion',
     spanLabel: '4 × 3 Bays · 16.7 × 12.5 ft (20 × 20 ft Veranda)',
-    frameRule: '50 × 98 in lower · 14 lower wall bays · level 50×26" clerestories',
+    frameRule: '50 × 90 in lower (98" Live) · 14 lower walls · 14 clerestories',
     baysX: 4,
     baysZ: 3,
     wallPieces: 14,
-    totalPieces: 26,
+    totalPieces: 36,
     priceKey: 'mini',
     photoKey: 'miniVeranda',
     summary:
-      'Compact hillside studio and guest room seated inside a 20×20 ft veranda datum. Includes zinc roof cassettes, rear gutter, and corner tubes.',
-    elevationNote: '4 uniform 50" front bays (200 in) framed by 16" veranda apron on all four sides.',
+      'Compact hillside studio and guest room (14 lower walls + 14 level clerestories + 8 modular roof cassettes) seated inside a 20×20 ft veranda datum.',
+    elevationNote: '4 uniform 50" front bays (GL · DR · GL · LV) framed by veranda apron.',
     sectionNote: 'Two-person track carry complete in ~2.5 site assembly days using 19mm sockets.',
     repurposePath: 'Unbolts 100% into the rear & side enclosure of a future Hall or Base home.',
     exclusions: 'Excludes site grading, hillside carry haulage, slab curb, and tax.',
@@ -156,20 +156,20 @@ export const PROJECT_DOSSIERS: ProjectDossier[] = [
     presetId: 'front',
     name: 'Front 5-Bay Run',
     category: 'pavilion',
-    spanLabel: '5 × 1 Bays · 20.8 ft Linear Frontage',
-    frameRule: '50 × 98 in lower · 50 × 26 in upper · no corner tubes',
+    spanLabel: '5 × 1 Bays · 20.8 ft Linear Canopy',
+    frameRule: '50 × 90 in lower · 50 × 26 in upper · non-habitable open run',
     baysX: 5,
     baysZ: 1,
-    wallPieces: 10,
-    totalPieces: 16,
+    wallPieces: 5,
+    totalPieces: 15,
     priceKey: 'front',
     photoKey: 'frontPavilion',
     summary:
-      'Linear covered veranda elevation or open hillside studio front. Ships with short upper clerestory row, corrugated zinc roof, and rear gutter.',
-    elevationNote: '5 bolted 50" bays (250 in) · rapid entry-point frontage for phased land builds.',
+      'Linear covered veranda elevation (5 lower bays + 5 upper clerestories + 5 canopy roof cassettes) built to the exact SO · GL · DR · GL · LV bay order. Requires post bracing for free-standing wind loads.',
+    elevationNote: '5 bolted 50" bays (SO · GL · DR · GL · LV) under exposed 2×6 rafters and mono-slope zinc.',
     sectionNote: 'Single-line mono-slope canopy shading an open limestone terrace.',
     repurposePath: 'Becomes the front facade of a Mini or Hall pavilion with zero wasted lumber.',
-    exclusions: 'Excludes site grading, carry haulage, footings, corner tubes, and tax.',
+    exclusions: 'Excludes site grading, carry haulage, footings, bracing posts, and tax.',
   },
   {
     id: 'jh-05-fence',
@@ -222,7 +222,12 @@ export function getDossierPrice(dossier: ProjectDossier, settings: SiteSettings)
   if (dossier.priceKey === 'deckKit') {
     return 8 * settings.piecePrices.FL + 4 * settings.piecePrices.LV;
   }
-  return settings.presetReferencePrices[dossier.priceKey];
+  // Single source of truth: compute directly from active 50-inch BOM (no stale overrides)
+  const cfg = createInitialConfig(dossier.priceKey, 'locked-timber');
+  return computeHouseMetrics(cfg, {
+    piecePrices: settings.piecePrices,
+    taxRatePct: settings.taxRatePct,
+  }).grandTotalJmd;
 }
 
 export function filterProjectDossiers(category: DossierCategory): ProjectDossier[] {

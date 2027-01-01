@@ -2035,21 +2035,131 @@ export function HouseViewport3D({
       const overhangZ = 0.68;
       const roofW = widthM + overhangX * 2;
       const roofD = depthM + overhangZ * 2;
-      const pitchRad = 0.048; // clean authentic mono-slope toward rear gutter
+      // Authentic 2% rear drainage fall (1/4" per foot) — sleek low-slung pavilion profile
+      // matching our architectural photography, with rafters bearing directly over level clerestories
+      const pitchRad = 0.018;
 
-      // Clean perimeter 2x4 cedar top header beam sitting flush over level clerestory
-      const headerH = 0.095;
-      const headerFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(widthM + 0.06, headerH, depthM + 0.06),
-        materials.cedarFrame,
-      );
-      headerFrame.position.set(0, wallTopY + headerH / 2, 0);
-      headerFrame.castShadow = cast;
-      roofGroup.add(headerFrame);
+      // Sleek 4-sided hollow perimeter 2x4 cedar top plate (3.0" tall) sitting flush over level clerestories
+      const headerH = 0.076;
+      const headerD = CASSETTE_D + 0.012;
+      const headerY = wallTopY + headerH / 2;
+
+      if (isSingleLine) {
+        const singleHeader = new THREE.Mesh(
+          new THREE.BoxGeometry(widthM + 0.04, headerH, headerD),
+          materials.cedarFrame,
+        );
+        singleHeader.position.set(0, headerY, depthM / 2);
+        singleHeader.castShadow = cast;
+        singleHeader.receiveShadow = recv;
+        roofGroup.add(singleHeader);
+      } else {
+        const rearBeam = new THREE.Mesh(
+          new THREE.BoxGeometry(widthM + headerD, headerH, headerD),
+          materials.cedarFrame,
+        );
+        rearBeam.position.set(0, headerY, -depthM / 2);
+        rearBeam.castShadow = cast;
+        rearBeam.receiveShadow = recv;
+        roofGroup.add(rearBeam);
+
+        if (layers.cutaway && baysX > 2) {
+          for (const endX of [-widthM / 2 + BAY_W / 2, widthM / 2 - BAY_W / 2]) {
+            const frontStub = new THREE.Mesh(
+              new THREE.BoxGeometry(BAY_W + headerD * 0.5, headerH, headerD),
+              materials.cedarFrame,
+            );
+            frontStub.position.set(endX, headerY, depthM / 2);
+            frontStub.castShadow = cast;
+            frontStub.receiveShadow = recv;
+            roofGroup.add(frontStub);
+          }
+        } else {
+          const frontBeam = new THREE.Mesh(
+            new THREE.BoxGeometry(widthM + headerD, headerH, headerD),
+            materials.cedarFrame,
+          );
+          frontBeam.position.set(0, headerY, depthM / 2);
+          frontBeam.castShadow = cast;
+          frontBeam.receiveShadow = recv;
+          roofGroup.add(frontBeam);
+        }
+
+        for (const sx of [-widthM / 2, widthM / 2]) {
+          const sideBeam = new THREE.Mesh(
+            new THREE.BoxGeometry(headerD, headerH, Math.max(0.1, depthM - headerD)),
+            materials.cedarFrame,
+          );
+          sideBeam.position.set(sx, headerY, 0);
+          sideBeam.castShadow = cast;
+          sideBeam.receiveShadow = recv;
+          roofGroup.add(sideBeam);
+        }
+      }
+
+      // Seat the rear (-Z) bottom of the 2x6 rafters FLUSH on top of the level rear top plate
+      // (zero clipping into rear clerestories; minimal ~2-6" 2% slope heel tucked cleanly under rafters)
+      const rafterH = 0.145;
+      const rafterLocalY = -0.0725;
+      const rafterBottomLocalY = rafterLocalY - rafterH / 2;
+      const topPlateY = wallTopY + headerH;
+      const heelRise = depthM * Math.sin(pitchRad);
+      const roofPivotY =
+        topPlateY -
+        rafterBottomLocalY * Math.cos(pitchRad) +
+        (depthM / 2) * Math.sin(pitchRad);
+
+      // Minimal shadow-recessed oiled-cedar rafter-heel blocking closing the 2% pitch seam cleanly
+      // (sits recessed behind the exposed 2x6 rafter rhythm — never a tall barn forehead wall!)
+      if (!isSingleLine && heelRise > 0.01) {
+        const blockingD = CASSETTE_D - 0.016;
+        if (layers.cutaway && baysX > 2) {
+          for (const endX of [-widthM / 2 + BAY_W / 2, widthM / 2 - BAY_W / 2]) {
+            const frontStubBlock = new THREE.Mesh(
+              new THREE.BoxGeometry(BAY_W, heelRise, blockingD),
+              materials.cedarFrame,
+            );
+            frontStubBlock.position.set(endX, topPlateY + heelRise / 2, depthM / 2);
+            frontStubBlock.castShadow = cast;
+            frontStubBlock.receiveShadow = recv;
+            roofGroup.add(frontStubBlock);
+          }
+        } else {
+          const frontHeelBlock = new THREE.Mesh(
+            new THREE.BoxGeometry(widthM, heelRise, blockingD),
+            materials.cedarFrame,
+          );
+          frontHeelBlock.position.set(0, topPlateY + heelRise / 2, depthM / 2);
+          frontHeelBlock.castShadow = cast;
+          frontHeelBlock.receiveShadow = recv;
+          roofGroup.add(frontHeelBlock);
+        }
+
+        // Ultra-slim tapered cedar side heel strips (0 at rear -> heelRise at front) flush with top plate
+        const heelShape = new THREE.Shape();
+        heelShape.moveTo(0, 0);
+        heelShape.lineTo(depthM, 0);
+        heelShape.lineTo(depthM, heelRise);
+        heelShape.closePath();
+
+        const heelGeom = new THREE.ExtrudeGeometry(heelShape, {
+          depth: blockingD,
+          bevelEnabled: false,
+        });
+        heelGeom.rotateY(-Math.PI / 2);
+        heelGeom.translate(blockingD / 2, 0, -depthM / 2);
+
+        for (const sx of [-widthM / 2, widthM / 2]) {
+          const sideHeel = new THREE.Mesh(heelGeom, materials.cedarFrame);
+          sideHeel.position.set(sx, topPlateY, 0);
+          sideHeel.castShadow = cast;
+          sideHeel.receiveShadow = recv;
+          roofGroup.add(sideHeel);
+        }
+      }
 
       const roofAssembly = new THREE.Group();
-      const frontRaise = Math.sin(pitchRad) * (depthM * 0.48);
-      roofAssembly.position.set(0, wallTopY + headerH + 0.14 + frontRaise * 0.35, 0);
+      roofAssembly.position.set(0, roofPivotY, 0);
       roofAssembly.rotation.x = -pitchRad;
 
       // Exposed 2x6 structural oiled-cedar rafters at every 50" bay stile AND half-bay midpoints
@@ -2057,10 +2167,10 @@ export function HouseViewport3D({
       for (let i = 0; i < rafterSteps; i++) {
         const rx = -widthM / 2 + (i / 2) * BAY_W;
         const rafter = new THREE.Mesh(
-          new THREE.BoxGeometry(0.052, 0.155, roofD - 0.06),
+          new THREE.BoxGeometry(0.052, rafterH, roofD - 0.06),
           materials.cedarFrame,
         );
-        rafter.position.set(rx, -0.075, 0);
+        rafter.position.set(rx, rafterLocalY, 0);
         rafter.castShadow = cast;
         rafter.receiveShadow = recv;
         roofAssembly.add(rafter);
@@ -2069,11 +2179,12 @@ export function HouseViewport3D({
       // Exposed side overhang outriggers
       for (const sx of [-widthM / 2 - overhangX + 0.08, widthM / 2 + overhangX - 0.08]) {
         const endRafter = new THREE.Mesh(
-          new THREE.BoxGeometry(0.052, 0.155, roofD - 0.06),
+          new THREE.BoxGeometry(0.052, rafterH, roofD - 0.06),
           materials.cedarFrame,
         );
-        endRafter.position.set(sx, -0.075, 0);
+        endRafter.position.set(sx, rafterLocalY, 0);
         endRafter.castShadow = cast;
+        endRafter.receiveShadow = recv;
         roofAssembly.add(endRafter);
       }
 
@@ -2120,7 +2231,7 @@ export function HouseViewport3D({
       // Crisp thin galvanized aluminum drip-edge flashing along front & side eaves (omitted across cutaway opening)
       if (!layers.cutaway) {
         const frontDrip = new THREE.Mesh(
-          new THREE.BoxGeometry(roofW + 0.02, 0.058, 0.022),
+          new THREE.BoxGeometry(roofW + 0.02, 0.054, 0.022),
           materials.zincTrim,
         );
         frontDrip.position.set(0, 0.038, roofD / 2);
@@ -2129,7 +2240,7 @@ export function HouseViewport3D({
 
       for (const sx of [-roofW / 2, roofW / 2]) {
         const sideDrip = new THREE.Mesh(
-          new THREE.BoxGeometry(0.022, 0.058, roofD + 0.02),
+          new THREE.BoxGeometry(0.022, 0.054, roofD + 0.02),
           materials.zincTrim,
         );
         sideDrip.position.set(sx, 0.038, 0);
@@ -2138,9 +2249,10 @@ export function HouseViewport3D({
 
       roofGroup.add(roofAssembly);
 
-      // Rear 6" half-round galvanized eaves gutter + vertical downpipe
-      const rearDrop = Math.sin(pitchRad) * (roofD / 2);
-      const gutterY = wallTopY + headerH + 0.12 + frontRaise * 0.35 - rearDrop;
+      // Rear 6" half-round galvanized eaves gutter seated cleanly beneath the rear zinc drip edge
+      const rearEaveY =
+        roofPivotY + 0.036 * Math.cos(pitchRad) - (roofD / 2) * Math.sin(pitchRad);
+      const gutterY = rearEaveY - 0.055;
       const gutter = new THREE.Mesh(
         new THREE.CylinderGeometry(0.066, 0.066, roofW, 12, 1, false, 0, Math.PI),
         materials.gutterPvc,
@@ -2456,6 +2568,32 @@ function buildPhotorealisticCassette(
     grp.add(ply);
 
     if (type === 'SV') {
+      // Exterior top & bottom horizontal louver vents matching rear elevation architecture
+      const ventBackMat = materials.anodized;
+      for (const ventCenterY of [bayH * 0.80, bayH * 0.22]) {
+        const ventH = 0.28;
+        const ventW = innerW * 0.78;
+        const ventRecess = new THREE.Mesh(
+          new THREE.BoxGeometry(ventW, ventH, 0.014),
+          ventBackMat,
+        );
+        ventRecess.position.set(0, ventCenterY, 0.020);
+        grp.add(ventRecess);
+
+        const slatCount = 5;
+        for (let s = 0; s < slatCount; s++) {
+          const sy = ventCenterY - ventH / 2 + 0.032 + (s / (slatCount - 1)) * (ventH - 0.064);
+          const slat = new THREE.Mesh(
+            new THREE.BoxGeometry(ventW - 0.02, 0.026, 0.026),
+            materials.cedarFrame,
+          );
+          slat.position.set(0, sy, 0.026);
+          slat.rotation.x = 0.28;
+          slat.castShadow = cast;
+          grp.add(slat);
+        }
+      }
+
       // Refined interior oiled-cedar utility access panel with brushed stainless latch & slim shadow frame
       const accessDoor = new THREE.Mesh(
         new THREE.BoxGeometry(innerW * 0.62, innerH * 0.48, 0.016),
@@ -2614,6 +2752,7 @@ function buildPhotorealisticUpperClerestory(
   const w = bayW - gap;
   const d = CASSETTE_D;
 
+  // Perimeter 2x4 oiled-cedar compression chassis (all 4 members cast & receive shadow)
   const left = new THREE.Mesh(new THREE.BoxGeometry(stileW, upperH, d), materials.cedarFrame);
   left.position.set(-w / 2 + stileW / 2, upperH / 2, 0);
   left.castShadow = cast;
@@ -2630,45 +2769,80 @@ function buildPhotorealisticUpperClerestory(
   const top = new THREE.Mesh(new THREE.BoxGeometry(innerW, stileW, d), materials.cedarFrame);
   top.position.set(0, upperH - stileW / 2, 0);
   top.castShadow = cast;
+  top.receiveShadow = recv;
   grp.add(top);
 
   const bot = new THREE.Mesh(new THREE.BoxGeometry(innerW, stileW, d), materials.cedarFrame);
   bot.position.set(0, stileW / 2, 0);
   bot.castShadow = cast;
+  bot.receiveShadow = recv;
   grp.add(bot);
 
   const innerH = upperH - stileW * 2;
   if (type === 'US') {
+    // Recessed 1/2" oiled-cedar plywood web seated inside the 0.502" dado groove (matching lower SO)
     const solidPly = new THREE.Mesh(
-      new THREE.BoxGeometry(innerW + 0.01, innerH + 0.01, 0.022),
+      new THREE.BoxGeometry(innerW + 0.012, innerH + 0.012, 0.022),
       materials.cedarPly,
     );
-    solidPly.position.set(0, upperH / 2, 0.006);
+    solidPly.position.set(0, upperH / 2, 0.008);
     solidPly.castShadow = cast;
     solidPly.receiveShadow = recv;
     grp.add(solidPly);
   } else if (type === 'UL') {
+    // Insect screen backing + 8 angled oiled-cedar weather-shedding louver blades matching lower LV density
     const screen = new THREE.Mesh(
       new THREE.BoxGeometry(innerW, innerH, 0.006),
       materials.louverScreen,
     );
-    screen.position.set(0, upperH / 2, -0.02);
+    screen.position.set(0, upperH / 2, -0.022);
     grp.add(screen);
-    const slatCount = 6;
+    const slatCount = 8;
     const step = innerH / slatCount;
     for (let s = 0; s < slatCount; s++) {
       const slat = new THREE.Mesh(
         new THREE.BoxGeometry(innerW - 0.006, 0.016, 0.062),
         materials.cedarLouver,
       );
-      slat.position.set(0, stileW + step * (s + 0.5), 0.01);
+      slat.position.set(0, stileW + step * (s + 0.5), 0.012);
       slat.rotation.x = 0.36;
       slat.castShadow = cast;
+      slat.receiveShadow = recv;
       grp.add(slat);
     }
   } else {
+    // Slim dark-bronze anodized 6063-T5 glazing U-channel + clear tempered glass (zero perimeter gap, matching lower GL)
+    const rebate = 0.018;
+    const mTop = new THREE.Mesh(
+      new THREE.BoxGeometry(innerW, rebate, 0.042),
+      materials.anodized,
+    );
+    mTop.position.set(0, upperH - stileW - rebate / 2, 0.004);
+    grp.add(mTop);
+
+    const mBot = new THREE.Mesh(
+      new THREE.BoxGeometry(innerW, rebate, 0.042),
+      materials.anodized,
+    );
+    mBot.position.set(0, stileW + rebate / 2, 0.004);
+    grp.add(mBot);
+
+    const mLeft = new THREE.Mesh(
+      new THREE.BoxGeometry(rebate, innerH, 0.042),
+      materials.anodized,
+    );
+    mLeft.position.set(-innerW / 2 + rebate / 2, upperH / 2, 0.004);
+    grp.add(mLeft);
+
+    const mRight = new THREE.Mesh(
+      new THREE.BoxGeometry(rebate, innerH, 0.042),
+      materials.anodized,
+    );
+    mRight.position.set(innerW / 2 - rebate / 2, upperH / 2, 0.004);
+    grp.add(mRight);
+
     const glass = new THREE.Mesh(
-      new THREE.BoxGeometry(innerW - 0.016, innerH - 0.016, 0.012),
+      new THREE.BoxGeometry(innerW - rebate * 2, innerH - rebate * 2, 0.012),
       materials.glass,
     );
     glass.position.set(0, upperH / 2, 0.004);

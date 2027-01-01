@@ -293,11 +293,16 @@ export function StructuralEngineeringPanel({
               <rect x="232" y="168" width="32" height="18" rx="2" fill="#D6D9D5" stroke="#131314" strokeWidth="1.2" />
 
               {/* Modular Cassette Envelope Section */}
-              <rect x="108" y="88" width="144" height="80" fill="#EFF1EE" stroke="#131314" strokeWidth="2" rx="2" />
-              {/* Upper clerestory band */}
-              <line x1="108" y1="108" x2="252" y2="108" stroke="#8F5B30" strokeWidth="1.2" strokeDasharray="3 2" />
-              {/* Roof Mono-Pitch Zinc Deck */}
-              <polygon points="94,88 266,76 266,88 94,95" fill="#131314" />
+              <rect x="108" y="88" width="144" height="80" fill="#EFF1EE" stroke="#131314" strokeWidth="2" rx="1" />
+              {/* Strictly level 50×26" upper clerestory band with aligned 1:1 framed bays */}
+              <rect x="108" y="88" width="144" height="20" fill="#FFFFFF" stroke="#8F5B30" strokeWidth="1.4" />
+              <line x1="144" y1="88" x2="144" y2="108" stroke="#8F5B30" strokeWidth="1.2" />
+              <line x1="180" y1="88" x2="180" y2="108" stroke="#8F5B30" strokeWidth="1.2" />
+              <line x1="216" y1="88" x2="216" y2="108" stroke="#8F5B30" strokeWidth="1.2" />
+              {/* Subtle 2% tapered cedar rafter heel strictly above level top plate */}
+              <polygon points="108,88 252,82 252,88" fill="#C49461" stroke="#8F5B30" strokeWidth="0.8" />
+              {/* Sleek 2% Mono-Pitch Corrugated Zinc Roof seated directly on rafters */}
+              <polygon points="94,84 266,77 266,82 94,89" fill="#131314" />
 
               {/* Twin-Stile M12 Seam Callout */}
               <circle cx="108" cy="128" r="4" fill="#8F5B30" />

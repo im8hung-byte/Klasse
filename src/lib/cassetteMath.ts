@@ -1,5 +1,5 @@
 /**
- * Pure domain calculations for the Jack's Hill / Bucht Werke modular
+ * Pure domain calculations for the Jack's Hill / Modular Timber Studio modular
  * timber-cassette house system, DXF CAD export, and hillside site engineering.
  */
 
@@ -188,9 +188,9 @@ export const PIECE_CATALOGUE: Record<PieceCode, PieceSpec> = {
     depthIn: 3.5,
     weightLbs: 96,
     rValue: 'R-13 batt / R-19 foam',
-    specLine: 'Smooth cedar plywood compression-fit in routed 2×4 groove; zero face bolts',
+    specLine: 'KD treated SYP #2 frame with ½" oiled cedar-face ply in 0.502" dado; zero face bolts',
     description:
-      'Oiled cedar plywood compression-fit into four routed 2×4 perimeter members. Concealed edge bolts only; zero face fasteners.',
+      '½" cedar-face structural plywood compression-fit into four routed KD treated SYP #2 2×4 perimeter members. Concealed rear-cavity M12 edge bolts only.',
     useCase: 'Primary wall bay, privacy fence, or deck screen',
     isWallBay: true,
   },
@@ -206,9 +206,9 @@ export const PIECE_CATALOGUE: Record<PieceCode, PieceSpec> = {
     depthIn: 3.5,
     weightLbs: 112,
     rValue: 'Tempered 10mm lite',
-    specLine: 'Structural 2×4 timber frame with dark anodized 6063-T5 glazing channel',
+    specLine: 'KD treated SYP #2 2×4 frame with dark-bronze anodized 6063-T5 glazing channel',
     description:
-      'Clear acrylic or architectural glazing seated in slim dark anodized 6063-T5 U-channel inside the locked 2×4 chassis.',
+      '10mm clear tempered glass seated in slim dark-bronze anodized 6063-T5 U-channel inside the locked 50-inch timber chassis.',
     useCase: 'Daylight wall, hillside view bay, or shower enclosure',
     isWallBay: true,
   },
@@ -314,9 +314,9 @@ export const PIECE_CATALOGUE: Record<PieceCode, PieceSpec> = {
     depthIn: 3.5,
     weightLbs: 88,
     rValue: 'Two-groove side lap',
-    specLine: 'Corrugated galvanized zinc lap both sides; zero exposed face screws',
+    specLine: '26-ga corrugated galvanized zinc, concealed side-clip lap; zero exposed face screws',
     description:
-      'Modular roof cassette capped with corrugated galvanized zinc, two-groove side lap, zero exposed face fasteners.',
+      'Modular roof cassette capped with 26-gauge corrugated galvanized zinc, two-groove side lap, and concealed clip fastening.',
     useCase: 'Weather shield set cleanly above the level wall/frieze datum',
     isWallBay: false,
   },
@@ -391,9 +391,8 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
     defaultFloor: 'slab',
     defaultRoof: true,
     verandaNote: '16.7 ft bay span across front; 20 × 20 ft inside veranda drip line.',
-    referenceLivePriceJmd: 830578,
-    referenceLiveNote:
-      'Listed at J$830,578 (Upper off) on Home/Shop; J$1,001,596 (Upper on) on Showroom/Homes.',
+    referenceLivePriceJmd: null,
+    referenceLiveNote: 'Computed live from exact 50-inch bay, perimeter clerestory, and 2-row roof cassette counts.',
     walls: {
       front: ['GL', 'DR', 'GL', 'LV'],
       right: ['SO', 'LV', 'SO'],
@@ -416,8 +415,8 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
     defaultRoof: true,
     verandaNote:
       '5 × 50" = 250 in (20 ft 10 in net bays; ~22 ft with edge trim). No corner tubes.',
-    referenceLivePriceJmd: 412032,
-    referenceLiveNote: '5 lower bays + 5 uppers + zinc roof & back gutter; no corner tubes.',
+    referenceLivePriceJmd: null,
+    referenceLiveNote: 'Open non-habitable linear veranda/screen run: 5 lower bays + 5 uppers + 5 canopy roof bays (requires post bracing for free-standing wind loads).',
     walls: {
       front: ['SO', 'GL', 'DR', 'GL', 'LV'],
       right: [],
@@ -438,8 +437,8 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
     defaultFloor: 'slab',
     defaultRoof: true,
     verandaNote: '7 × 50" = 29 ft 2 in long by 4 × 50" = 16 ft 8 in deep.',
-    referenceLivePriceJmd: 1532944,
-    referenceLiveNote: '29 wall pieces on live catalogue (22 lower + 7 front uppers).',
+    referenceLivePriceJmd: null,
+    referenceLiveNote: 'Computed live: 22 lower bays + 22 perimeter uppers + 21 modular roof cassettes (3 rows × 7 cols).',
     walls: {
       front: ['GL', 'GL', 'DR', 'GL', 'GL', 'LV', 'SO'],
       right: ['SO', 'LV', 'GL', 'SO'],
@@ -461,9 +460,8 @@ export const HOUSE_PRESETS: Record<PresetId, HousePreset> = {
     defaultRoof: true,
     verandaNote:
       '9 × 50" = 37 ft 6 in bay run (fits inside 40 ft slab with 15 in clearance per side).',
-    referenceLivePriceJmd: 2658660,
-    referenceLiveNote:
-      'Listed at J$2,658,660 (6 front uppers) on Home/Shop; J$2,825,775 (perimeter uppers) on Showroom.',
+    referenceLivePriceJmd: null,
+    referenceLiveNote: 'Computed live: 32 lower bays + 32 perimeter uppers + 36 modular roof cassettes (4 rows × 9 cols) = 100 cassettes ex-slab.',
     walls: {
       front: ['SO', 'SO', 'SO', 'GL', 'DR', 'GL', 'LV', 'LV', 'LV'],
       right: ['SO', 'LV', 'SO', 'GL', 'LV', 'SO', 'SO'],
@@ -948,21 +946,16 @@ export function computeHouseMetrics(
   if (config.upperRow) {
     if (preset.isOpenRun || baysZ === 0) {
       upperCassetteCount = baysX;
-    } else if (config.specSystem === 'jackshill-live' && config.presetId === 'base') {
-      upperCassetteCount = 6;
     } else {
       upperCassetteCount = wallBayCount;
     }
   }
 
-  const roofRows = baysZ > 0 ? Math.max(1, Math.ceil(baysZ / 2)) : 1;
+  // Exact plan-area row coverage based on true cassette length (90" Locked Timber / 98" Live)
+  const roofRows = Math.max(1, Math.ceil(depthSpanIn / lowerHeightIn));
   const floorCassetteCount = config.floorType === 'ply-cassettes' ? baysX * roofRows : 0;
 
-  const roofCassetteCount = config.roofOn
-    ? baysZ > 0
-      ? baysX * baysZ
-      : baysX * 2
-    : 0;
+  const roofCassetteCount = config.roofOn ? baysX * roofRows : 0;
 
   const interiorSegments = getInteriorPartitionSegments(
     config.interiorLayout,
@@ -1046,7 +1039,7 @@ export function computeHouseMetrics(
   if (floorCassetteCount > 0) {
     const flPrice = getPrice('FL');
     const normFloors = normalizeFloorBays(baysX, config.floorBays);
-    const floorRows = baysZ > 0 ? Math.max(1, Math.ceil(baysZ / 2)) : 1;
+    const floorRows = roofRows;
     const floorUpcharge = normFloors.reduce(
       (sum, f) => sum + FLOOR_VARIANT_META[f].upchargeJmd * floorRows,
       0,
@@ -1067,7 +1060,7 @@ export function computeHouseMetrics(
   if (roofCassetteCount > 0) {
     const rfPrice = getPrice('RF');
     const normRoofs = normalizeRoofBays(baysX, config.roofBays);
-    const depthMult = baysZ > 0 ? baysZ : 2;
+    const depthMult = roofRows;
     const roofUpcharge = normRoofs.reduce(
       (sum, r) => sum + ROOF_VARIANT_META[r].upchargeJmd * depthMult,
       0,
@@ -1105,8 +1098,9 @@ export function computeHouseMetrics(
       1095 +
       Math.ceil(frontSpanFt / 3.28) * 195 +
       (baysZ >= 5 ? 36480 : 18240);
+    const gutterDisplayLengths = Math.max(1, Math.ceil(frontSpanFt / 10));
     bomItems.push({
-      label: `Rear 6" PVC gutter & downpipe kit (${gutterSticks} × 13 ft)`,
+      label: `Rear 6" half-round galvanized gutter & downpipe kit (${gutterDisplayLengths} × 10 ft)`,
       quantity: 1,
       unitPriceJmd: gutterHardwareJmd,
       subtotalJmd: gutterHardwareJmd,
@@ -1265,7 +1259,7 @@ export function evaluateHillsideSite(
         : 'Compacted limestone marl + 6" gravel bedding beneath level perimeter curb.',
     drainageStatus: 'PASS',
     drainageNote:
-      'Mono-slope zinc roof drains into rear 6" PVC gutter & upslope French swale (2% fall).',
+      'Mono-slope zinc roof drains into rear 6" half-round galvanized gutter & upslope French swale (2% fall).',
     carryStatus,
     carryNote:
       carryStatus === 'PASS'
@@ -1426,7 +1420,7 @@ export function buildMasterPrompt(opts: PromptGeneratorOptions): string {
   const roofClause =
     opts.specSystem === 'locked-timber'
       ? 'zinc-topped flat modular roof cassettes with separate slope/timber frieze and tight 6" drip overhang'
-      : 'mono-slope corrugated zinc roof cassettes above the short upper row with rear PVC gutter';
+      : 'mono-slope corrugated zinc roof cassettes above the short upper row with rear 6" half-round galvanized gutter';
 
   return `Generate a ${opts.imageCount}-image progression album of a ${opts.shape} single-story timber-cassette house (${opts.dimensions}, ${opts.baysPerFacade} uniform bays wide along each main facade) on a lush Jamaican hillside: Stage 1 Construction in crisp morning sunlight (slightly elevated 3/4 view showing distant coastal haze, builders on timber scaffolding capping roof cassettes with zinc sheets, timber stacks on compacted gravel), Stage 2 Moving In in warm afternoon light (open dark-anodized inset doors, pickup truck on gravel apron, rolled rugs and chairs carried across threshold), Stage 3 Living & Enjoying at golden hour/blue-hour dusk (warm interior glow through glazing and level clerestory, rattan/timber furnishings, palms and evening courtyard gathering). Enforce uniform ${heightLabel} lower cassettes (${opts.solidPct}% oiled cedar plywood, ${opts.louverPct}% horizontal cedar louvers, ${opts.glazingPct}% clear glazing + inset doors), strictly level 26" × 50" upper clerestory cassettes, ${roofClause}, 1/2" routed 2×4 compression frames, concealed side-to-side edge bolting, continuous vertical 2×4 load paths onto a concrete block perimeter curb on gravel, ${cornerClause}. No loft, no second story, no tapered wall cassettes, no text or watermarks.`;
 }

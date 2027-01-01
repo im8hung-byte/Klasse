@@ -15,11 +15,11 @@ test('computeMaterialRowEconomics calculates landed acquisition, market spread, 
   assert.equal(single.bestAcquisitionUnitJmd, 2140 + 120);
   assert.equal(single.purchaseVsMarketUnitJmd, 2380 - 2450);
   assert.equal(single.unitSavingsJmd, 280);
-  assert.equal(single.scaledQty, 162);
-  assert.equal(single.scalableDifferenceJmd, 280 * 162);
+  assert.equal(single.scaledQty, 145);
+  assert.equal(single.scalableDifferenceJmd, 280 * 145);
 
   const tenHouses = computeMaterialRowEconomics(lumber, 10, false, 15);
-  assert.equal(tenHouses.scaledQty, 1620);
+  assert.equal(tenHouses.scaledQty, 1450);
   assert.equal(tenHouses.scalableDifferenceJmd, single.scalableDifferenceJmd * 10);
 
   const withGct = computeMaterialRowEconomics(lumber, 1, true, 15);

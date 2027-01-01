@@ -260,7 +260,7 @@ export function computeStructuralCalcs(
   const targetSf = 1.5;
   const overturningUtilPct = round1((targetSf / Math.max(0.1, overturningSafetyFactor)) * 100);
 
-  // 6. 2×6 SPF #2 Rafter Bending Stress (NDS 2024 ASD, 25" o.c., intermediate girder lines <= 8.5 ft)
+  // 6. 2×6 KD treated SYP #2 Rafter Bending Stress (NDS 2024 ASD, 25" o.c., intermediate girder lines <= 8.5 ft)
   const rafterSpacingFt = 25 / 12;
   const gravityLineLoadPlf = (roofDeadLoadPsf + 15) * rafterSpacingFt; // Dead + JBC roof live 15 psf
   const upliftLineLoadPlf = netRoofUpliftPsf * rafterSpacingFt; // exact 0.6W - 0.6D (4.08 psf offset)
@@ -346,7 +346,7 @@ export function computeStructuralCalcs(
     },
     {
       id: 'rafter-bending',
-      label: '2×6 SPF #2 Rafter Bending',
+      label: '2×6 Treated SYP #2 Rafter Bending',
       standard: 'NDS 2024 Ch. 4 · 25" o.c.',
       demand: fbDemandPsi,
       capacity: fbAllowablePsi,

@@ -29,6 +29,7 @@ import {
 import { PresetId } from '../lib/cassetteMath';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
 import { ClerestoryRoofIcon, DadoJointIcon } from './BrandIcons';
+import { TwinStileJoineryDiagram } from './TwinStileJoineryDiagram';
 
 interface ArchitectGuideWorkspaceProps {
   siteSettings: SiteSettings;
@@ -47,18 +48,18 @@ export function ArchitectGuideWorkspace({
   const [copiedLetter, setCopiedLetter] = useState(false);
   const [verifiedGates, setVerifiedGates] = useState<Record<string, boolean>>(() => {
     try {
-      const raw = localStorage.getItem('jackshill_qa_gates_v1');
+      const raw = localStorage.getItem('jackshill_qa_gates_v2');
       return raw
         ? JSON.parse(raw)
-        : Object.fromEntries(BUILDER_RETURN_DIRECTIVE.gates.map((g) => [g.code, true]));
+        : Object.fromEntries(BUILDER_RETURN_DIRECTIVE.gates.map((g) => [g.code, false]));
     } catch {
-      return Object.fromEntries(BUILDER_RETURN_DIRECTIVE.gates.map((g) => [g.code, true]));
+      return Object.fromEntries(BUILDER_RETURN_DIRECTIVE.gates.map((g) => [g.code, false]));
     }
   });
 
   useEffect(() => {
     try {
-      localStorage.setItem('jackshill_qa_gates_v1', JSON.stringify(verifiedGates));
+      localStorage.setItem('jackshill_qa_gates_v2', JSON.stringify(verifiedGates));
     } catch {
       // ignore storage errors
     }
@@ -337,14 +338,18 @@ export function ArchitectGuideWorkspace({
                       plate.id === 'plate-02-solid-so' ? 'bg-[#EAECE9]' : 'bg-[#EFF1EE]'
                     }`}
                   >
-                    <img
-                      src={plate.imageSrc}
-                      alt={plate.imageAlt}
-                      referrerPolicy="no-referrer"
-                      className={`w-full h-full transition-transform duration-500 group-hover:scale-[1.02] ${
-                        plate.id === 'plate-02-solid-so' ? 'object-contain' : 'object-cover'
-                      }`}
-                    />
+                    {plate.id === 'plate-06' ? (
+                      <TwinStileJoineryDiagram />
+                    ) : (
+                      <img
+                        src={plate.imageSrc}
+                        alt={plate.imageAlt}
+                        referrerPolicy="no-referrer"
+                        className={`w-full h-full transition-transform duration-500 group-hover:scale-[1.02] ${
+                          plate.id === 'plate-02-solid-so' ? 'object-contain' : 'object-cover'
+                        }`}
+                      />
+                    )}
                     <span className="absolute top-3.5 left-4 font-mono text-[10px] font-semibold text-[#F2F3F1] bg-[#131314]/75 backdrop-blur-sm px-2.5 py-1 rounded-lg">
                       Plate {plate.plateNumber}
                     </span>
@@ -583,12 +588,18 @@ export function ArchitectGuideWorkspace({
               </div>
             </div>
             <div className="bg-[#EFF1EE] max-h-[62vh] overflow-hidden flex items-center justify-center">
-              <img
-                src={lightboxPlate.imageSrc}
-                alt={lightboxPlate.imageAlt}
-                referrerPolicy="no-referrer"
-                className="w-full h-full max-h-[62vh] object-contain"
-              />
+              {lightboxPlate.id === 'plate-06' ? (
+                <div className="w-full max-w-4xl aspect-[720/420]">
+                  <TwinStileJoineryDiagram />
+                </div>
+              ) : (
+                <img
+                  src={lightboxPlate.imageSrc}
+                  alt={lightboxPlate.imageAlt}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full max-h-[62vh] object-contain"
+                />
+              )}
             </div>
             <div className="px-6 py-4 bg-[#F7F8F7] flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">

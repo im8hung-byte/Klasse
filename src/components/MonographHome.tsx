@@ -322,9 +322,9 @@ export function MonographHome({
         <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
           {[
             {
-              value: '50 × 98 × 3.5"',
-              label: 'Standard Lower Cassette',
-              sub: '0.502" dado · 2×4 perimeter frame',
+              value: activeSpecSystem === 'locked-timber' ? '50 × 90 × 3.5"' : '50 × 98 × 3.5"',
+              label: activeSpecSystem === 'locked-timber' ? 'Locked Timber Cassette' : 'Live Spec Cassette',
+              sub: '0.502" dado · KD SYP #2 frame',
             },
             {
               value: '≤ 115 lbs',
@@ -402,10 +402,10 @@ export function MonographHome({
               Precision Architectural Hardware · Honed Specimens
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#131314] leading-[1.08]">
-              Six modular cassettes. Infinite hillside architecture.
+              Eight modular cassettes. Infinite hillside architecture.
             </h2>
             <p className="text-sm sm:text-base text-[#5E6063] leading-relaxed">
-              Every wall, window, door, clerestory, floor, and zinc roof unit shares one disciplined 50-inch timber chassis milled to ±0.015 inch tolerance.
+              Six core architectural types featured below—plus Cedar Louver (LV) and Service Utility (SV) in the full 8-cassette index—all sharing one disciplined 50-inch chassis milled to ±0.015 inch tolerance.
             </p>
           </div>
 

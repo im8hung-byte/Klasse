@@ -13,6 +13,7 @@ import {
 import { buildMasterPrompt, SpecSystemId } from '../lib/cassetteMath';
 import { HOUSE_MEDIA } from '../lib/mediaAssets';
 import { formatMoney, SiteSettings } from '../lib/siteSettings';
+import { TwinStileJoineryDiagram } from './TwinStileJoineryDiagram';
 
 interface BooksAndFounderWorkspaceProps {
   activeSpecSystem: SpecSystemId;
@@ -76,7 +77,7 @@ const MONOGRAPH_CHAPTERS: BookChapter[] = [
     subtitle: 'Keeping the plywood face unbroken against tropical rain and UV cycling.',
     readTime: '7 min read',
     openingDropCap:
-      'Every exterior screw head is a future water path. In humid hillside climates, capillary moisture climbs exposed shanks, stains oiled cedar, and loosens timber fibers across wet-dry seasons. The Bucht Werke cassette eliminates face fasteners entirely by routing a continuous 1/2-inch inner groove along all four frame members.',
+      'Every exterior screw head is a future water path. In humid hillside climates, capillary moisture climbs exposed shanks, stains oiled cedar, and loosens timber fibers across wet-dry seasons. The Modular Timber Studio cassette eliminates face fasteners entirely by routing a continuous 1/2-inch inner groove along all four frame members.',
     paragraphs: [
       'During mill assembly in Bay 02, the structural plywood web slides cleanly into the routed dado while polyurethane adhesive seals the perimeter shoulder. Adjacent cassettes are drawn tight in Bay 03 using concealed M12 galvanized edge bolts recessed inside internal pocket bores.',
       'From the veranda or garden, the wall reads as uninterrupted oiled cedar framed by shadow-line vertical stiles. Inside, every joint remains inspectable and reversible with a single 19mm box wrench.',
@@ -97,7 +98,7 @@ const MONOGRAPH_CHAPTERS: BookChapter[] = [
       'Nothing complicates modular timber framing faster than angled gable cuts. The moment a wall panel has to be sawed on a diagonal to match a roof pitch, interchangeability dies. In Jack’s Hill, the 50 × 26 × 3½ inch upper clerestory row stays strictly level around the entire perimeter.',
     paragraphs: [
       'Warm indoor air rises naturally toward the high clerestory band while cool hillside trade winds enter through fixed horizontal oiled-cedar louver cassettes (LV) positioned at body height. The result is continuous passive stack cooling without mechanical compressors.',
-      'Above the level clerestory sits a clean timber frieze and corrugated galvanized zinc roof cassettes with a two-groove side lap. The roof sheds tropical downpours smoothly into a rear 6-inch PVC gutter without ever cutting a wall cassette.',
+      'Above the level clerestory sits a clean timber frieze and corrugated galvanized zinc roof cassettes with a two-groove side lap. The roof sheds tropical downpours smoothly into a rear 6-inch half-round galvanized gutter without ever cutting a wall cassette.',
     ],
     marginNote:
       'Recommended tropical wall mix: 50% Solid (SO), 25% Cedar Louvers (LV), 25% Glazing & Doors (GL/DR).',
@@ -114,7 +115,7 @@ const MONOGRAPH_CHAPTERS: BookChapter[] = [
     openingDropCap:
       'A young builder on a leased or phased hillside lot can begin with a single 50-inch starter run serving as a studio boundary fence. Twelve months later, those exact cassettes unbolt to enclose the rear wall of a 20×20 Mini pavilion—zero demolition, zero landfill.',
     paragraphs: [
-      'As family needs grow to a 9×7 Base or 40×40 Square residence, solid bays migrate outward into garden privacy fences while glazed bays slot into the new primary veranda view. Every Jamaican dollar spent on a Bucht Werke cassette remains liquid architectural hardware.',
+      'As family needs grow to a 9×7 Base or 40×40 Square residence, solid bays migrate outward into garden privacy fences while glazed bays slot into the new primary veranda view. Every Jamaican dollar spent on a modular timber cassette remains liquid architectural hardware.',
     ],
     marginNote:
       'Lifecycle reuse rate: 100% of lower wall & upper clerestory cassettes unbolt cleanly for relocation.',
@@ -129,7 +130,7 @@ const TECHNICAL_SECTIONS = [
     id: '4.1',
     title: '4.1 System Overview',
     summary:
-      'Standardized 50-inch structural timber-cassette chassis fabricated from kiln-dried SPF #2 2×4×16 stock and 1/2" marine-grade cedar plywood.',
+      'Standardized 50-inch structural timber-cassette chassis fabricated from kiln-dried treated SYP #2 2×4×16 stock and 1/2" cedar-face structural plywood (CDX).',
     specs: [
       ['Primary Module Width', '50.00 in (1,270 mm) center-to-center'],
       ['Lower Wall Height', '90.00 in (Locked Timber) / 98.00 in (Live Spec)'],
@@ -191,11 +192,11 @@ const TECHNICAL_SECTIONS = [
     id: '4.6',
     title: '4.6 Corrugated Zinc Roof & Gutter',
     summary:
-      '26-gauge corrugated galvanized zinc sheets with two-groove side lap draining cleanly into a rear 6-inch PVC eaves gutter.',
+      '26-gauge corrugated galvanized zinc sheets with two-groove side lap draining cleanly into a rear 6-inch half-round galvanized eaves gutter.',
     specs: [
       ['Sheet Overlap', 'Two-groove side lap both edges (zero face fasteners)'],
       ['Drainage Grade', '2%–5% mono-slope toward rear gutter'],
-      ['Eaves Gutter', '6" × 13 ft UV-stabilized PVC + 1m bracket spacing'],
+      ['Eaves Gutter', '6" × 10 ft half-round galvanized + 1m bracket spacing'],
       ['Uplift Detailing', 'Hurricane twist-ties concealed inside frieze pockets'],
     ],
   },
@@ -208,7 +209,7 @@ const TECHNICAL_SECTIONS = [
       ['Carry Team', '2 adults using integrated inner-frame carry cutouts'],
       ['Max Track Slope', 'Up to 28° manual carry; winch sled above 28°'],
       ['Staging Sequence', 'Floor/Curb → Rear Wall → Side Walls → Front → Clerestory → Roof'],
-      ['Assembly Time', 'Mini (26 pcs): ~2.5 days · Base (127 pcs): ~7 days'],
+      ['Assembly Time', 'Mini (36 pcs): ~2.5 days · Base (100 pcs): ~5.6 days'],
     ],
   },
 ];
@@ -276,7 +277,7 @@ export function BooksAndFounderWorkspace({
       `Currency: ${siteSettings.currencyCode} (${siteSettings.currencySymbol}) · FL Cassette Ex-Yard: ${formatMoney(siteSettings.piecePrices.FL, siteSettings)}`,
       '',
       '1. PLAN CROSS-SECTION GEOMETRY (TWO ABUTTING 2x4 STILES)',
-      '   - Single Stile Section : 1.500" thick x 3.500" deep (38.1mm x 88.9mm) SPF #2',
+      '   - Single Stile Section : 1.500" thick x 3.500" deep (38.1mm x 88.9mm) KD treated SYP #2',
       '   - Twin-Stile Seam      : 1.500" + 1.500" = 3.000" (76.2mm) combined clamp width',
       '   - 50-Inch Module Proof : 48.000" ply + 2 x (1.500" - 0.502" dado) = 49.996" (~50.00")',
       '',
@@ -540,22 +541,24 @@ export function BooksAndFounderWorkspace({
               <aside className="md:col-span-4 space-y-4">
                 <figure className="space-y-2">
                   <div className="aspect-[4/3] rounded-2xl bg-[#EFF1EE] border border-[#E3E5E2] overflow-hidden">
-                    <img
-                      src={
-                        chapterIdx === 0
-                          ? HOUSE_MEDIA.singleCassetteScale.src
-                          : chapterIdx === 1
-                            ? HOUSE_MEDIA.baseFlagship.src
-                            : chapterIdx === 2
-                              ? HOUSE_MEDIA.joineryMacro.src
+                    {chapterIdx === 2 ? (
+                      <TwinStileJoineryDiagram />
+                    ) : (
+                      <img
+                        src={
+                          chapterIdx === 0
+                            ? HOUSE_MEDIA.singleCassetteScale.src
+                            : chapterIdx === 1
+                              ? HOUSE_MEDIA.baseFlagship.src
                               : chapterIdx === 3
                                 ? HOUSE_MEDIA.interiorVista.src
                                 : HOUSE_MEDIA.livingDusk.src
-                      }
-                      alt={chapter.figureCaption}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                        }
+                        alt={chapter.figureCaption}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </div>
                   <figcaption className="text-xs text-[#5F6368]">
                     {chapter.figureCaption}
@@ -652,13 +655,8 @@ export function BooksAndFounderWorkspace({
                   );
                 })}
               </div>
-              <div className="rounded-2xl overflow-hidden border border-[#E3E5E2] bg-[#EAECE9]">
-                <img
-                  src={HOUSE_MEDIA.joineryMacro.src}
-                  alt={HOUSE_MEDIA.joineryMacro.alt}
-                  referrerPolicy="no-referrer"
-                  className="w-full aspect-[4/3] object-cover"
-                />
+              <div className="rounded-2xl overflow-hidden border border-[#E3E5E2] bg-[#F5F3EE] aspect-[720/420]">
+                <TwinStileJoineryDiagram />
               </div>
 
               {/* Interactive Dimensioned Twin-Stile Horizontal Cross-Section (Plan View) */}
@@ -955,7 +953,7 @@ export function BooksAndFounderWorkspace({
 
             <div className="space-y-4 text-[15px] leading-[1.8] text-[#2F3130]">
               <p>
-                Bucht Werke began on a steep St. Andrew hillside track where concrete mixers could not turn and every sheet of plywood had to be carried by hand. Rather than fight the topography with heavy retaining structures and concealed steel, the workshop reduced the entire house to one legible timber unit—the 50-inch Neueklasse cassette.
+                {siteSettings.studioName} began on a steep St. Andrew hillside track where concrete mixers could not turn and every sheet of plywood had to be carried by hand. Rather than fight the topography with heavy retaining structures and concealed steel, the workshop reduced the entire house to one legible timber unit—the 50-inch Neueklasse cassette.
               </p>
               <p>
                 Our founder’s conviction is simple: homeowners should understand every joint in their shelter the way drivers already understand an engine bay or a bolted wheel. When every wall bay shares a uniform 2×4 compression frame, concealed M12 edge bolts, and strictly level clerestories, maintenance stops being an opaque contractor mystery and becomes straightforward stewardship.
@@ -1015,7 +1013,7 @@ export function BooksAndFounderWorkspace({
                 {[
                   ['2022', 'First 40×40 modular timber panel studies and Jamaican lumber yard cost models.'],
                   ['2024', 'Prototype 50-inch compression frame milled with 1/2" inner groove and concealed M12 edge bolts.'],
-                  ['2025', 'Kingston Mill 02 opens four dedicated bays (Cutting, CNC Groove, Edge-Bolt Prep, Bridge-Crane QC).'],
+                  ['2025', 'Mill 01 opens four dedicated bays (Cutting, CNC Groove, Edge-Bolt Prep, Bridge-Crane QC).'],
                   ['2026', 'Neueklasse Edition 26 December 2026: Mini, Front, Hall, Base, and 40×40 Square open for islandwide yard requisition.'],
                 ].map(([year, text]) => (
                   <div key={year} className="pt-3 first:pt-0 grid grid-cols-12 gap-2">
@@ -1076,55 +1074,76 @@ export function BooksAndFounderWorkspace({
                   src: HOUSE_MEDIA.baseFlagship.src,
                   title: 'Base Residence (9×7 Bays · 40-ft Span)',
                   file: 'JH_Base_Flagship.jpg',
+                  isCad: false,
                 },
                 {
                   src: HOUSE_MEDIA.interiorVista.src,
-                  title: 'Living Hall Vista · Blue Mountain Panorama',
+                  title: 'Living Hall Vista · Exposed 2×6 Rafters & Zinc',
                   file: 'JH_Interior_Vista.jpg',
+                  isCad: false,
                 },
                 {
                   src: HOUSE_MEDIA.cassetteStudioTrio.src,
-                  title: 'GL · DR · LV Specimen Lineup (50×98×3.5")',
-                  file: 'JH_Cassette_Trio.jpg',
+                  title: 'GL Clear Specimen (50×98×3.5")',
+                  file: 'JH_Cassette_GL.jpg',
+                  isCad: false,
                 },
                 {
-                  src: HOUSE_MEDIA.joineryMacro.src,
-                  title: '0.502" CNC Dado & Concealed M12 Edge Bolt',
-                  file: 'JH_Joinery_Macro.jpg',
+                  src: '',
+                  title: '0.502" CNC Dado & Rear-Cavity M12 Bolt (CAD)',
+                  file: 'JH_Twin_Stile_Joinery.txt',
+                  isCad: true,
                 },
                 {
                   src: HOUSE_MEDIA.singleCassetteScale.src,
                   title: 'Two-Person Hillside Track Carry · St. Andrew',
                   file: 'JH_Hillside_Carry.jpg',
+                  isCad: false,
                 },
                 {
                   src: HOUSE_MEDIA.kingstonWorkshop.src,
                   title: `${siteSettings.millName} · Precision Prefab Floor`,
-                  file: 'JH_Kingston_Mill.jpg',
+                  file: 'JH_Mill_01.jpg',
+                  isCad: false,
                 },
               ].map((asset) => (
                 <figure key={asset.file} className="rounded-2xl overflow-hidden border border-[#E3E5E2] bg-[#F7F8F7]">
                   <div className="aspect-[16/10] overflow-hidden bg-[#EFF1EE]">
-                    <img
-                      src={asset.src}
-                      alt={asset.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                    {asset.isCad ? (
+                      <TwinStileJoineryDiagram />
+                    ) : (
+                      <img
+                        src={asset.src}
+                        alt={asset.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </div>
                   <figcaption className="p-3.5 flex items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-medium text-[#131314]">{asset.title}</p>
                       <p className="font-mono text-[10px] text-[#5F6368]">{asset.file}</p>
                     </div>
-                    <a
-                      href={asset.src}
-                      download={asset.file}
-                      aria-label={`Download ${asset.title}`}
-                      className="p-2 rounded-full border border-[#D6D9D5] bg-[#FFFFFF] hover:bg-[#131314] hover:text-[#F2F3F1] text-[#131314] transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
+                    {asset.isCad ? (
+                      <button
+                        type="button"
+                        onClick={handleDownloadJoinerySheet}
+                        aria-label={`Download ${asset.title}`}
+                        className="p-2 rounded-full border border-[#D6D9D5] bg-[#FFFFFF] hover:bg-[#131314] hover:text-[#F2F3F1] text-[#131314] transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <a
+                        href={asset.src}
+                        download={asset.file}
+                        aria-label={`Download ${asset.title}`}
+                        className="p-2 rounded-full border border-[#D6D9D5] bg-[#FFFFFF] hover:bg-[#131314] hover:text-[#F2F3F1] text-[#131314] transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      </a>
+                    )}
                   </figcaption>
                 </figure>
               ))}

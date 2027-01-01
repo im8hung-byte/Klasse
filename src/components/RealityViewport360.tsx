@@ -2119,7 +2119,7 @@ export function RealityViewport360({
                     : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
                 }`}
               >
-                {activePreset.name} Front
+                {activePreset.id === 'front' ? '5-Bay Elevation' : `${activePreset.name} Front`}
               </button>
             </div>
           )}

@@ -191,19 +191,28 @@ export function downloadArchitecturalPdfProposal(options: {
   doc.setFillColor(192, 189, 182);
   doc.rect(startX - 4, baseLineY, totalDrawW + 8, 3.2, 'F');
 
-  // Mono-slope zinc roof
+  // Exposed 2x6 timber rafter ends & sleek 2%-fall corrugated zinc roof directly over level clerestories
+  const roofBaseY = baseLineY - lowerDrawH - upperDrawH;
   if (config.roofOn && config.presetId !== 'one-piece') {
-    doc.setFillColor(168, 173, 178);
-    doc.rect(startX - 4, baseLineY - lowerDrawH - upperDrawH - 3.2, totalDrawW + 8, 3.2, 'F');
+    // Slim exposed 2x6 rafter-tail fascia directly above level top plate
+    doc.setFillColor(168, 122, 76);
+    doc.setDrawColor(72, 54, 38);
+    doc.setLineWidth(0.22);
+    doc.rect(startX - 2.5, roofBaseY - 1.5, totalDrawW + 5, 1.5, 'FD');
+    // Corrugated galvanized zinc roof sheet
+    doc.setFillColor(156, 162, 168);
+    doc.rect(startX - 4, roofBaseY - 3.6, totalDrawW + 8, 2.1, 'F');
   }
 
-  // Draw each lower bay & optional upper clerestory
+  const frontUpperBays = config.upperWalls?.front ?? [];
+
+  // Draw each lower bay & optional strictly level 50×26" upper clerestory bay
   frontBays.forEach((code, idx) => {
     const bx = startX + idx * bayDrawW;
     const by = baseLineY - lowerDrawH;
 
     // Color by cassette type
-    if (code === 'GL') doc.setFillColor(214, 232, 242);
+    if (code === 'GL') doc.setFillColor(232, 235, 232);
     else if (code === 'DR') doc.setFillColor(168, 122, 76);
     else if (code === 'LV') doc.setFillColor(215, 178, 128);
     else if (code === 'SV') doc.setFillColor(200, 195, 186);
@@ -226,9 +235,36 @@ export function downloadArchitecturalPdfProposal(options: {
     doc.text(code, bx + bayDrawW / 2, by + lowerDrawH / 2 + 1, { align: 'center' });
 
     if (config.upperRow) {
-      doc.setFillColor(228, 240, 246);
+      const uCode = frontUpperBays[idx] ?? 'UG';
+      const uy = by - upperDrawH;
+      if (uCode === 'US') {
+        doc.setFillColor(206, 158, 102);
+      } else if (uCode === 'UL') {
+        doc.setFillColor(215, 178, 128);
+      } else {
+        doc.setFillColor(235, 237, 234);
+      }
       doc.setDrawColor(72, 54, 38);
-      doc.rect(bx, by - upperDrawH, bayDrawW, upperDrawH, 'FD');
+      doc.setLineWidth(0.35);
+      doc.rect(bx, uy, bayDrawW, upperDrawH, 'FD');
+
+      if (uCode === 'UL') {
+        doc.setDrawColor(120, 86, 52);
+        doc.setLineWidth(0.2);
+        for (let ly = uy + 1.8; ly < uy + upperDrawH - 1.2; ly += 1.6) {
+          doc.line(bx + 1.0, ly, bx + bayDrawW - 1.0, ly);
+        }
+      } else if (uCode === 'UG') {
+        // Slim dark-bronze anodized 6063-T5 inner glazing channel
+        doc.setDrawColor(46, 42, 38);
+        doc.setLineWidth(0.22);
+        doc.rect(bx + 0.9, uy + 0.9, bayDrawW - 1.8, upperDrawH - 1.8, 'S');
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.2);
+      doc.setTextColor(29, 29, 31);
+      doc.text(uCode, bx + bayDrawW / 2, uy + upperDrawH / 2 + 0.8, { align: 'center' });
     }
   });
 

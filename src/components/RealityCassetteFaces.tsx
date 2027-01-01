@@ -195,27 +195,27 @@ export function UpperCassetteFace({
       <div
         className="w-full h-full box-border relative overflow-hidden"
         style={{
-          border: `2px solid ${frameTone}`,
+          border: `2.5px solid ${frameTone}`,
           background: isDusk
             ? 'linear-gradient(180deg, rgba(254,230,168,0.92) 0%, rgba(224,142,56,0.88) 100%)'
-            : 'linear-gradient(160deg, rgba(84,64,44,0.62) 0%, rgba(154,186,204,0.52) 55%, rgba(206,226,238,0.64) 100%)',
-          boxShadow: 'inset 0 0 0 1px rgba(24,22,20,0.65)',
+            : 'linear-gradient(170deg, rgba(58,44,32,0.72) 0%, rgba(118,112,102,0.52) 48%, rgba(188,176,158,0.58) 100%)',
+          boxShadow: 'inset 0 0 0 1.5px rgba(26,24,22,0.84)',
         }}
       >
-        {/* Subtle exposed ceiling rafter shadow line inside the clerestory */}
+        {/* Subtle exposed 2x6 ceiling rafter depth visible behind clear clerestory glass */}
         <div
-          className="absolute inset-x-0 top-0 h-[36%] pointer-events-none"
+          className="absolute inset-x-0 top-0 h-[38%] pointer-events-none"
           style={{
             background: isDusk
-              ? 'linear-gradient(180deg, rgba(88,48,18,0.4), transparent)'
-              : 'linear-gradient(180deg, rgba(56,36,18,0.42), transparent)',
+              ? 'repeating-linear-gradient(90deg, rgba(88,48,18,0.44) 0px, rgba(88,48,18,0.44) 3px, transparent 3px, transparent 11px)'
+              : 'repeating-linear-gradient(90deg, rgba(54,36,18,0.48) 0px, rgba(54,36,18,0.48) 3px, rgba(210,180,142,0.16) 3px, rgba(210,180,142,0.16) 11px)',
           }}
         />
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'linear-gradient(118deg, transparent 20%, rgba(255,255,255,0.42) 34%, transparent 50%)',
+              'linear-gradient(118deg, transparent 20%, rgba(255,252,246,0.34) 34%, transparent 50%)',
           }}
         />
         {showCodeTag && <CodeTag code="UG" />}
@@ -228,29 +228,44 @@ export function UpperCassetteFace({
       <div
         className="w-full h-full box-border relative overflow-hidden"
         style={{
-          border: `2px solid ${frameTone}`,
-          backgroundImage: isDusk
-            ? 'repeating-linear-gradient(180deg, #986532 0px, #986532 2.5px, #2E1C0C 2.5px, #2E1C0C 5px)'
-            : 'repeating-linear-gradient(180deg, #C78A4C 0px, #C78A4C 2.5px, #4C2F15 2.5px, #4C2F15 5px)',
+          border: `2.5px solid ${frameTone}`,
+          backgroundColor: isDusk ? '#4A3018' : '#5E3D1E',
+          boxShadow: 'inset 0 0 0 1.5px rgba(45,27,12,0.48)',
         }}
       >
+        <div
+          className="absolute inset-[1px]"
+          style={{
+            backgroundImage: isDusk
+              ? 'repeating-linear-gradient(180deg, #9B6733 0px, #9B6733 2.5px, #2E1C0C 2.5px, #2E1C0C 5px)'
+              : 'repeating-linear-gradient(180deg, #C78A4C 0px, #C78A4C 2.5px, #4C2F15 2.5px, #4C2F15 5px)',
+          }}
+        />
         {showCodeTag && <CodeTag code="UL" />}
       </div>
     );
   }
 
-  // US Solid Cedar Clerestory
+  // US Solid Cedar Clerestory (recessed 1/2" ply in 0.502" dado matching lower SO)
   return (
     <div
       className="w-full h-full box-border relative overflow-hidden"
       style={{
-        border: `2px solid ${frameTone}`,
+        border: `2.5px solid ${frameTone}`,
         background: isDusk
           ? 'linear-gradient(180deg, #875A2D 0%, #6A4520 100%)'
           : 'linear-gradient(180deg, #C28346 0%, #A46A34 100%)',
-        boxShadow: 'inset 0 0 0 1px rgba(45,27,12,0.4)',
+        boxShadow: 'inset 0 0 0 1.5px rgba(45,27,12,0.45)',
       }}
     >
+      <div
+        className="absolute inset-0 opacity-25 pointer-events-none"
+        style={{
+          backgroundImage:
+            'repeating-linear-gradient(90deg, rgba(64,34,12,0.18) 0px, rgba(64,34,12,0.18) 1px, transparent 1px, transparent 5px)',
+        }}
+      />
+      <div className="absolute inset-[2px] border border-black/20 pointer-events-none" />
       {showCodeTag && <CodeTag code="US" />}
     </div>
   );

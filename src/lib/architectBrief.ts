@@ -93,10 +93,10 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '01 / 10',
     title: 'Base 40-ft Single-Story Compound & Detached Garage — Kingston Panorama',
     category: 'exterior',
-    imageSrc: '/src/assets/images/compound_interceptor_sw_hero_1798689226635.jpg',
+    imageSrc: '/src/assets/images/compound_base_sw_hero_true_1798760611764.jpg',
     imageAlt:
-      'Plate 01: Strictly single-story 9-bay Jack’s Hill modular timber-cassette house on a low concrete curb in a lush green tropical yard with a detached wood-built 2-car steel-post garage 15 feet away on crushed gravel overlooking Kingston city, Kingston Harbour, and the Blue Mountains',
-    dimensionLock: 'Single-Story · 9 × 7 Bays · 50×90" Lower + 1:1 Level 50×26" Upper · 15 ft Detached Garage',
+      'Plate 01: Angled SW three-quarter view of the strictly single-story 9×7 bay modular timber-cassette house on a low concrete curb with 9 front bays, receding left flank, level 50×26 inch clerestories beneath exposed 2×6 rafters, and 2%-fall zinc roof overlooking Kingston Harbour',
+    dimensionLock: 'Single-Story · 9 × 7 Bays · 50×90" Lower (98" Live) + Level 50×26" Upper · 15 ft Detached Garage',
     nonNegotiableRule:
       'Strictly single-story on a low concrete slab curb: 9 uniform lower bays (3 SO, 3 GL, 3 LV) aligned 1-to-1 beneath 9 strictly level rectangular 50×26" clerestories, exposed 2×6 rafters, mono-slope zinc roof, and a detached wood-built 2-car steel-post garage 15 ft away across lush lawn overlooking Kingston Harbour.',
     lightingAtmosphere:
@@ -141,9 +141,9 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '04 / 10',
     title: 'Upper Clerestory (UP) — Strictly Level 50×26" Band',
     category: 'hardware',
-    imageSrc: '/src/assets/images/cassette_upper_50x26_1798588424519.jpg',
+    imageSrc: '/src/assets/images/cassette_upper_50x26_v2_1798759001755.jpg',
     imageAlt:
-      'Plate 04: Short horizontal upper clerestory timber cassette UP 50x26x3.5 inches with clear glass on honed travertine plinth',
+      'Plate 04: Short horizontal upper clerestory oiled-cedar timber cassette UP 50x26x3.5 inches with square butt-jointed 2x4 stiles and ultra-slim dark-bronze anodized glazing channel on honed travertine plinth',
     dimensionLock: '50 × 26 × 3.5 in · 38 lbs · J$11,717 Ex-Yard',
     nonNegotiableRule:
       'Always a crisp horizontal rectangle stacking level across every 50-inch lower stile to establish an unbroken daylight ribbon and passive heat-stack exhaust datum.',
@@ -157,9 +157,9 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '05 / 10',
     title: 'Floor Plywood Deck (FL) & Corrugated Zinc Roof (RF)',
     category: 'hardware',
-    imageSrc: '/src/assets/images/cassette_roof_floor_plinth_1798587275212.jpg',
+    imageSrc: '/src/assets/images/cassette_rf_zinc_50x98_true_1798760608147.jpg',
     imageAlt:
-      'Plate 05: Flat 50x98x3.5 inch corrugated galvanized zinc roof cassette layered over 2x4 timber framing with two-groove weather lap on travertine plinth',
+      'Plate 05: Elongated 50×98×3.5 inch corrugated galvanized zinc roof cassette layered over 2×4 timber framing with concealed clip lap and zero exposed face screws on travertine plinth',
     dimensionLock: '50 × 98 × 3.5 in · FL J$24,355 · RF J$20,853 Ex-Yard',
     nonNegotiableRule:
       'Horizontal 26-gauge corrugated galvanized zinc roof cassettes with two-groove weather lap rest flat atop the timber frieze (2% rear slope to 6" rear gutter); FL floor cassettes use 3/4" structural CDX plywood over precision 2×4 joist ribs on a 50"×49" mid-span pier grid.',
@@ -173,9 +173,9 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '06 / 10',
     title: '0.502" CNC Dado Groove & Twin-Stile M12 × 100mm Edge Bolt',
     category: 'hardware',
-    imageSrc: '/src/assets/images/edge_bolt_twin_stile_joinery_1798720108328.jpg',
+    imageSrc: 'cad://twin-stile-joinery',
     imageAlt:
-      'Plate 06: Studio cross-section macro of two abutting 1.5x3.5 inch oiled cedar cassette stiles (3.0 inches combined) with 1/2-inch structural plywood captured in front 0.502 inch CNC dado grooves and a horizontal M12 x 100mm HDG through-bolt with 36mm washers and hex nut clamping both stiles strictly inside the rear interior cavity behind the plywood plane',
+      'Plate 06: True-scale CAD horizontal plan section of two abutting 1.5x3.5 inch oiled cedar cassette stiles (3.0 inches combined) with 1/2-inch structural plywood captured in front 0.502 inch CNC dado grooves separated by 1.25 inches of solid timber from a horizontal M12 x 100mm HDG through-bolt clamping strictly inside the rear interior cavity',
     dimensionLock: '0.502" ±0.015" Front Dado · M12 × 100mm HDG Rear-Cavity Bolt · 28 Nm Torque',
     nonNegotiableRule:
       'Adjacent 1.5"×3.5" cassette stiles (3.0" / 76mm combined seam) clamp horizontally strictly inside the rear interior cavity—completely behind the 0.502" plywood dado plane—using 4 concealed M12 × 100mm hot-dip galvanized hex through-bolts, 36mm washers, and hex nuts per vertical seam.',
@@ -189,10 +189,10 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '07 / 10',
     title: 'Living Hall Interior — True 50" Bays Framing Kingston Harbour',
     category: 'interior-mill',
-    imageSrc: '/src/assets/images/compound_interior_50in_kingston_1798687302467.jpg',
+    imageSrc: '/src/assets/images/compound_base_interior_true_1798760613757.jpg',
     imageAlt:
-      'Plate 07: Sunlit interior living hall built strictly from uniform 50-inch recessed oiled-cedar plywood and unobstructed 50x90 inch clear glass cassettes separated every 50 inches by continuous vertical 2x4 stiles below 1-to-1 level clerestories and exposed 2x6 rafters, framing Kingston city, Kingston Harbour, and the Blue Mountains',
-    dimensionLock: '50" Continuous Vertical Stiles · Flush Cedar Ply · Exposed 2×6 Rafters',
+      'Plate 07: Sunlit interior living hall matching the 9-bay Base layout (3 LV · GL · DR · GL · 3 SO) beneath level 50×26 inch clerestories, exposed 2×6 rafters, and corrugated galvanized zinc underside',
+    dimensionLock: '50" Continuous Vertical Stiles · Exposed 2×6 Rafters · Corrugated Zinc Underside',
     nonNegotiableRule:
       'Interior walls honestly express uniform 50-inch flush recessed plywood cassettes (never exposed 16" wall studs) and continuous vertical 2×4 stiles every 50 inches supporting 1-to-1 level clerestories and exposed 2×6 rafters framing Kingston Harbour.',
     lightingAtmosphere:
@@ -221,9 +221,9 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
     plateNumber: '09 / 10',
     title: 'Blue-Hour Single-Story Compound & Kingston Harbour Lights',
     category: 'exterior',
-    imageSrc: '/src/assets/images/compound_interceptor_dusk_sw_1798689268945.jpg',
+    imageSrc: '/src/assets/images/compound_base_dusk_sw_v2_1798759008206.jpg',
     imageAlt:
-      'Plate 09: Strictly single-story 9-bay Jack’s Hill modular timber-cassette house glowing warmly at blue-hour dusk across a lush lawn with its detached lit 2-car steel-post wood garage 15 feet away overlooking twinkling Kingston city and Kingston Harbour lights',
+      'Plate 09: Strictly single-story 9-bay Jack’s Hill modular timber-cassette house glowing warmly at blue-hour dusk with 9 strictly level 50x26 inch clerestories directly beneath exposed 2x6 rafters overlooking Kingston Harbour lights',
     dimensionLock: 'Single-Story 9-Bay Lantern · 15 ft Detached Garage · Kingston Harbour',
     nonNegotiableRule:
       'At dusk, warm interior light turns the strictly aligned 1-to-1 horizontal 50×26" clerestory band into a serene single-story lantern alongside the softly lit detached 2-car garage overlooking Kingston Harbour.',
@@ -235,11 +235,11 @@ export const ARCHITECT_TEN_PLATES: ArchitectGuidePlate[] = [
   {
     id: 'plate-10',
     plateNumber: '10 / 10',
-    title: 'Bucht Werke Kingston Mill 02 — Precision Prefab Floor',
+    title: 'Modular Timber Studio — Mill 01 Precision Prefab Floor',
     category: 'interior-mill',
     imageSrc: '/src/assets/images/guide_bucht_werke_mill_floor_1798596588283.jpg',
     imageAlt:
-      'Plate 10: Sunlit Bucht Werke Kingston timber prefabrication mill floor showing CNC 0.502 inch dado routing, stacked 2x4 cassette frames, corrugated zinc roof packs, and palms beyond open bay doors',
+      'Plate 10: Sunlit Modular Timber Studio Mill 01 floor showing CNC 0.502 inch dado routing, stacked 2x4 cassette frames, corrugated zinc roof packs, and palms beyond open bay doors',
     dimensionLock: '±0.015 in CNC Tolerance · 4-Bay Kingston Production Flow',
     nonNegotiableRule:
       'The Factory Digital Twin and mill photography must portray an orderly, sunlit precision workshop routing 0.502" dado grooves, boring concealed M12 pockets, and staging bundled zinc roof packs.',
@@ -379,7 +379,7 @@ export const TEN_WEBSITE_EXAMPLES: WebsiteDesignBenchmark[] = [
     whatToBorrow:
       'Crisp single-line status badges, low-noise inspector panels, and instant keyboard shortcuts that make complex production queues effortless.',
     jacksHillAdaptation:
-      'Power the protected Bucht Werke Mill Console (Gantt, CNC dado telemetry, stock alerts, and dispatch queue) with instant 1–5, C, and N keyboard controls.',
+      'Power the protected Modular Timber Studio Mill Console (Gantt, CNC dado telemetry, stock alerts, and dispatch queue) with instant 1–5, C, and N keyboard controls.',
   },
 ];
 
@@ -390,7 +390,7 @@ export const ORBITAL_FIDELITY_SPEC = [
   },
   {
     material: '26-Ga Corrugated Galvanized Zinc Roof',
-    spec: 'Sinusoidal 18-wave metallic bump/roughness maps with darkened corrugation valleys, exposed 2×6 rafters, and rear 6" PVC gutter + downpipe.',
+    spec: 'Sinusoidal 18-wave metallic bump/roughness maps with darkened corrugation valleys, exposed 2×6 rafters, and rear 6" half-round galvanized gutter + downpipe.',
   },
   {
     material: 'Board-Formed Concrete Curb & Limestone Gravel',
@@ -401,7 +401,7 @@ export const ORBITAL_FIDELITY_SPEC = [
     spec: 'Vertex-blended lush Jamaican hillside terrain, curved-trunk 11-frond instanced tropical palms, sculpted multi-blade fern rosettes, layered misty Blue Mountain ridges, and sunlit Kingston Harbour coastal horizon.',
   },
   {
-    material: 'Bucht Werke 3D Factory Digital Twin',
+    material: 'Modular Timber Studio 3D Factory Digital Twin',
     spec: 'Honed concrete workshop floor with RoomEnvironment IBL reflections, 4-bay CNC dado routing gantry, concealed M12 boring jigs, zinc roof bundles, and sunlit clerestory sky glazing.',
   },
 ] as const;

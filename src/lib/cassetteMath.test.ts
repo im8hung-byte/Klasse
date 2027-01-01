@@ -63,14 +63,14 @@ test('square-40 locked-timber computes 9x9 span, zero steel tubes, and 50/25/25 
   assert.equal(m.upperCassetteCount, 36);
 });
 
-test('jackshill-live base switches height to 98 in, includes 4 corner tubes, and 6 front uppers', () => {
+test('jackshill-live base switches height to 98 in, includes 4 corner tubes, full 32 uppers, and true 36 roof cassettes', () => {
   const cfg = createInitialConfig('base', 'jackshill-live');
   const m = computeHouseMetrics(cfg);
 
   assert.equal(m.lowerHeightIn, 98);
   assert.equal(m.cornerTubeCount, 4);
-  assert.equal(m.upperCassetteCount, 6);
-  assert.equal(m.roofCassetteCount, 63);
+  assert.equal(m.upperCassetteCount, 32);
+  assert.equal(m.roofCassetteCount, 36);
 });
 
 test('dynamic +1 / -1 bay resizing updates front/rear symmetrically and clamps limits', () => {
@@ -237,7 +237,10 @@ test('Architect brief ships 10 plates, 10 real website benchmarks, working filte
   assert.equal(filterWebsiteExamples('modular-systems').length, 3);
 
   for (const plate of ARCHITECT_TEN_PLATES) {
-    assert.ok(plate.imageSrc.startsWith('/src/assets/images/'));
+    assert.ok(
+      plate.imageSrc.startsWith('/src/assets/images/') ||
+        plate.imageSrc === 'cad://twin-stile-joinery',
+    );
     assert.ok(plate.nonNegotiableRule.length > 20);
   }
   for (const site of TEN_WEBSITE_EXAMPLES) {
