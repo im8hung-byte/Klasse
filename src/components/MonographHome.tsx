@@ -12,6 +12,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import {
+  computeHouseMetrics,
   createInitialConfig,
   PIECE_CATALOGUE,
   PieceCode,
@@ -46,17 +47,17 @@ interface MonographHomeProps {
 const HERO_PLATES = [
   {
     id: 'flagship',
-    label: 'Single-Story Compound · Kingston',
+    label: 'Golden Compound',
     asset: HOUSE_MEDIA.baseFlagship,
   },
   {
     id: 'interior',
-    label: 'Interior · 50" Cassette Hall',
+    label: '50" Living Hall',
     asset: HOUSE_MEDIA.interiorVista,
   },
   {
     id: 'dusk',
-    label: 'Evening · Kingston Harbour',
+    label: 'Blue Hour Harbour',
     asset: HOUSE_MEDIA.livingDusk,
   },
 ];
@@ -126,99 +127,57 @@ export function MonographHome({
 
   return (
     <div className="bg-[#F7F8F7]">
-      {/* === 1. GOOGLE CARBON EXPRESSIVE HERO (SOFT ORGANIC RADII · ZERO BLUE) === */}
-      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-8">
-        <div className="max-w-4xl mx-auto text-center space-y-3">
-          <p className="font-mono text-xs text-[#5E6063]">
-            {[siteSettings.studioName, siteSettings.locationLabel, siteSettings.editionLabel]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-
-          <h1 className="font-display text-3xl sm:text-5xl lg:text-[50px] font-bold tracking-[-0.03em] text-[#131314] leading-[1.04]">
-            {siteSettings.heroHeadline}
-          </h1>
-
-          <p className="text-sm sm:text-[15px] text-[#5E6063] max-w-2xl mx-auto leading-relaxed">
-            {siteSettings.heroSubheadline}
-          </p>
-
-          <div className="pt-1 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => onOpenBuilder('base')}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#131314] text-[#F2F3F1] hover:bg-[#282A2C] shadow-[0_8px_24px_-8px_rgba(19,19,20,0.4)] transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Box className="w-4 h-4 text-[#D9A77A]" aria-hidden="true" />
-              Open 3D Configurator
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenCatalogue()}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#D8DBD7] text-[#131314] hover:bg-[#EFF1EE] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Explore Cassette Index
-            </button>
-          </div>
-        </div>
-
-        {/* Sculptural Rounded Panorama Showcase Container */}
-        <div className="mt-5 rounded-[32px] bg-[#FFFFFF] border border-[#E3E5E2] p-2 sm:p-2.5 shadow-[0_20px_56px_-28px_rgba(19,19,20,0.16)]">
-          <div className="relative h-[300px] sm:h-[400px] lg:h-[475px] w-full rounded-[24px] overflow-hidden bg-[#131314]">
+      {/* === 1. SCULPTURAL ROUNDED-CORNER ARCHITECTURAL HERO === */}
+      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+        <div className="rounded-[28px] sm:rounded-[34px] overflow-hidden bg-[#0E0F10] text-[#F2F3F1] border border-[#E3E5E2]/80 shadow-[0_24px_60px_-24px_rgba(14,15,16,0.34)]">
+          {/* Pure Unobstructed Daylight Photograph with Rounded Top Corners */}
+          <div className="relative h-[380px] sm:h-[470px] lg:h-[540px] w-full overflow-hidden bg-[#141618]">
             <img
               src={activeHero.asset.src}
               alt={activeHero.asset.alt}
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-[50%_72%] transition-opacity duration-500"
+              className="w-full h-full object-cover object-[50%_58%] transition-all duration-700"
+            />
+
+            {/* Feather-light edge protection solely behind floating corner pills */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/26 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/44 via-black/10 to-transparent"
             />
 
             {/* Optional Architectural Blueprint Datum Overlay */}
             {showBlueprintDatum && (
               <div
-                className="absolute inset-0 bg-[#131314]/35 pointer-events-none transition-opacity"
+                className="absolute inset-0 bg-[#0E0F10]/26 pointer-events-none transition-opacity"
                 aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 1200 550"
-                  preserveAspectRatio="none"
-                  className="w-full h-full"
-                >
-                  {/* Vertical 50-inch bay rhythm guides */}
+                <svg viewBox="0 0 1200 550" preserveAspectRatio="none" className="w-full h-full">
                   {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => {
                     const x = 420 + i * 74;
                     return (
                       <line
                         key={i}
                         x1={x}
-                        y1={140}
+                        y1={120}
                         x2={x}
                         y2={475}
                         stroke="#F2F3F1"
-                        strokeOpacity="0.45"
+                        strokeOpacity="0.55"
                         strokeWidth="1"
                         strokeDasharray="4 4"
                       />
                     );
                   })}
-                  {/* Clerestory strictly level datum line */}
-                  <line
-                    x1={420}
-                    y1={245}
-                    x2={1086}
-                    y2={245}
-                    stroke="#D9A77A"
-                    strokeWidth="2"
-                  />
-                  {/* Overall span dimension bracket */}
-                  <line x1={420} y1={122} x2={1086} y2={122} stroke="#F2F3F1" strokeWidth="1.5" />
-                  <line x1={420} y1={114} x2={420} y2={130} stroke="#F2F3F1" strokeWidth="1.5" />
-                  <line x1={1086} y1={114} x2={1086} y2={130} stroke="#F2F3F1" strokeWidth="1.5" />
-                  <rect x={630} y={104} width={246} height={26} rx={13} fill="#131314" fillOpacity="0.88" />
+                  <line x1={420} y1={245} x2={1086} y2={245} stroke="#D9A77A" strokeWidth="2" />
+                  <line x1={420} y1={112} x2={1086} y2={112} stroke="#F2F3F1" strokeWidth="1.5" />
+                  <rect x={630} y={94} width={246} height={26} rx={13} fill="#0E0F10" fillOpacity="0.9" />
                   <text
                     x={753}
-                    y={121}
+                    y={111}
                     textAnchor="middle"
                     fill="#F2F3F1"
                     fontSize="12"
@@ -226,9 +185,7 @@ export function MonographHome({
                   >
                     9 × 50&quot; BAYS · 37.5 FT SPAN
                   </text>
-
-                  {/* Clerestory datum callout */}
-                  <rect x={770} y={214} width={274} height={24} rx={12} fill="#131314" fillOpacity="0.88" />
+                  <rect x={770} y={214} width={274} height={24} rx={12} fill="#0E0F10" fillOpacity="0.9" />
                   <text
                     x={907}
                     y={230}
@@ -239,122 +196,149 @@ export function MonographHome({
                   >
                     STRICTLY LEVEL 50×26&quot; CLERESTORY
                   </text>
-
-                  {/* 15-ft detached garage separation callout on flagship view */}
-                  {heroIdx === 0 && (
-                    <g>
-                      <line x1={270} y1={390} x2={420} y2={390} stroke="#D9A77A" strokeWidth="2" />
-                      <line x1={270} y1={380} x2={270} y2={400} stroke="#D9A77A" strokeWidth="2" />
-                      <line x1={420} y1={380} x2={420} y2={400} stroke="#D9A77A" strokeWidth="2" />
-                      <rect x={256} y={356} width={178} height={24} rx={12} fill="#131314" fillOpacity="0.88" />
-                      <text
-                        x={345}
-                        y={372}
-                        textAnchor="middle"
-                        fill="#F2F3F1"
-                        fontSize="11"
-                        fontFamily="JetBrains Mono, monospace"
-                      >
-                        15 FT DETACHED GARAGE
-                      </text>
-                    </g>
-                  )}
                 </svg>
               </div>
             )}
 
-            {/* Top-Right Blueprint Datum & Plate Counter Control */}
-            <div className="absolute top-3.5 right-3.5 flex items-center gap-2">
+            {/* Top-Right Datum Control & Plate Counter */}
+            <div className="absolute top-4 right-4 sm:top-5 sm:right-5 z-20 flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowBlueprintDatum((v) => !v)}
                 aria-pressed={showBlueprintDatum}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium backdrop-blur-md transition-all cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shadow-md ${
                   showBlueprintDatum
-                    ? 'bg-[#F2F3F1] text-[#131314] font-semibold shadow-sm'
-                    : 'bg-[#131314]/82 text-[#F2F3F1] border border-white/15 hover:bg-[#131314]'
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] border-[#F2F3F1] font-semibold'
+                    : 'bg-[#0E0F10]/82 text-[#F2F3F1] border-white/18 hover:bg-[#1E2022]'
                 }`}
               >
                 <Ruler className="w-3.5 h-3.5 text-[#D9A77A]" aria-hidden="true" />
-                {showBlueprintDatum ? 'Hide 50" Datum' : 'Show 50" Datum'}
+                {showBlueprintDatum ? 'Hide 50" Datum' : '50" Datum'}
               </button>
-              <span className="hidden sm:inline-flex items-center px-3 py-2 rounded-full bg-[#131314]/78 border border-white/12 font-mono text-[11px] text-[#F2F3F1] tabular-nums">
+              <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-full bg-[#0E0F10]/82 border border-white/18 font-mono text-[11px] text-[#F2F3F1] tabular-nums shadow-md">
                 0{heroIdx + 1} / 0{HERO_PLATES.length}
+              </span>
+            </div>
+
+            {/* Bottom-Right Plate Switcher Floating Cleanly Over Edge */}
+            <div className="absolute bottom-4 right-4 sm:bottom-5 sm:right-5 z-20 flex flex-col items-end gap-1.5">
+              <div
+                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#0E0F10]/86 border border-white/16 shadow-lg"
+                role="tablist"
+                aria-label="Architectural cinema plates"
+              >
+                {HERO_PLATES.map((plate, idx) => (
+                  <button
+                    key={plate.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={heroIdx === idx}
+                    onClick={() => setHeroIdx(idx)}
+                    className={`px-3.5 py-1.5 rounded-full text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                      heroIdx === idx
+                        ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
+                        : 'text-[#C4C7C5] hover:text-white'
+                    }`}
+                  >
+                    {plate.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Bottom-Left Subtle Caption Dimension Tag */}
+            <div className="hidden sm:block absolute bottom-4 left-5 z-20">
+              <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#0E0F10]/78 border border-white/14 font-mono text-[10px] text-[#F2F3F1] shadow-md">
+                {activeHero.asset.dimensions}
               </span>
             </div>
           </div>
 
-          <div className="px-3 sm:px-5 pt-4 pb-2 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-0.5 min-w-0">
-              <p className="font-mono text-[11px] font-medium text-[#8F5B30]">
-                {activeHero.asset.dimensions}
+          {/* Editorial Headline, CTAs & Action Row Seated Cleanly Below the Photograph */}
+          <div className="px-6 sm:px-8 lg:px-10 py-6 sm:py-7 bg-[#0E0F10] flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-t border-white/[0.08]">
+            <div className="max-w-2xl space-y-2.5">
+              <p className="font-mono text-[11px] text-[#D9A77A] tracking-[0.04em]">
+                {[siteSettings.studioName, siteSettings.locationLabel, siteSettings.editionLabel]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
-              <p className="text-xs sm:text-[13px] text-[#131314] font-medium leading-snug">
-                {activeHero.asset.caption}
+
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[46px] font-semibold tracking-[-0.03em] text-[#FFFFFF] leading-[1.04] [text-wrap:balance]">
+                {siteSettings.heroHeadline}
+              </h1>
+
+              <p className="text-sm sm:text-[15px] text-[#C8CBC9] max-w-xl leading-relaxed">
+                {siteSettings.heroSubheadline}
               </p>
             </div>
 
-            <div
-              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-[#EFF1EE] self-start lg:self-auto shrink-0"
-              role="tablist"
-              aria-label="Architectural gallery views"
-            >
-              {HERO_PLATES.map((plate, idx) => (
-                <button
-                  key={plate.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={heroIdx === idx}
-                  onClick={() => setHeroIdx(idx)}
-                  className={`px-4 py-2 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                    heroIdx === idx
-                      ? 'bg-[#131314] text-[#F2F3F1] font-semibold shadow-sm'
-                      : 'text-[#5E6063] hover:text-[#131314]'
-                  }`}
-                >
-                  {plate.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenBuilder('base')}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#F2F3F1] text-[#0E0F10] hover:bg-[#FFFFFF] shadow-[0_8px_24px_rgba(0,0,0,0.35)] transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Box className="w-4 h-4 text-[#8F5B30]" aria-hidden="true" />
+                Launch Reality 360°
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenCatalogue()}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold bg-[#1A1C1E] border border-white/20 text-[#F2F3F1] hover:bg-[#24272A] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Explore Cassettes
+              </button>
             </div>
           </div>
-        </div>
 
-        {/* Floating Tonal 4-Card Metric Strip (Opposite of Hairline Spreadsheets) */}
-        <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-          {[
-            {
-              value: activeSpecSystem === 'locked-timber' ? '50 × 90 × 3.5"' : '50 × 98 × 3.5"',
-              label: activeSpecSystem === 'locked-timber' ? 'Locked Timber Cassette' : 'Live Spec Cassette',
-              sub: '0.502" dado · KD SYP #2 frame',
-            },
-            {
-              value: '≤ 115 lbs',
-              label: 'Two-Person Hillside Carry',
-              sub: 'Zero crane on steep mountain tracks',
-            },
-            {
-              value: '0 Face Bolts',
-              label: 'Concealed M12 Edge Joinery',
-              sub: 'Unbroken oiled cedar face exterior',
-            },
-            {
-              value: '100% Reversible',
-              label: 'Unbolt, Swap or Relocate',
-              sub: 'Bay-by-bay interchangeable hardware',
-            },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-3xl bg-[#FFFFFF] border border-[#E3E5E2] p-5 sm:p-6 space-y-1.5 shadow-[0_6px_24px_-16px_rgba(19,19,20,0.1)]"
-            >
-              <p className="font-mono text-base sm:text-lg font-semibold text-[#131314] tabular-nums">
-                {stat.value}
-              </p>
-              <p className="text-xs font-semibold text-[#131314]">{stat.label}</p>
-              <p className="text-[11px] text-[#5E6063]">{stat.sub}</p>
-            </div>
-          ))}
+          {/* Crisp Unboxed Obsidian Spec Strip */}
+          <div className="border-t border-white/10 bg-[#131416] px-6 sm:px-8 lg:px-10 py-5 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+            {(() => {
+              const baseMetrics = computeHouseMetrics(
+                createInitialConfig('base', activeSpecSystem),
+                {
+                  piecePrices: siteSettings.piecePrices,
+                  taxRatePct: siteSettings.taxRatePct,
+                },
+              );
+              return [
+                {
+                  value: activeSpecSystem === 'locked-timber' ? '50 × 90 × 3.5"' : '50 × 98 × 3.5"',
+                  label: activeSpecSystem === 'locked-timber' ? 'Locked Timber Cassette' : 'Live Spec Cassette',
+                  sub: '0.502" dado · KD SYP #2 frame',
+                },
+                {
+                  value: '≤ 115 lbs',
+                  label: 'Two-Person Carry',
+                  sub: 'Zero crane on hillside lots',
+                },
+                {
+                  value: '0 Face Bolts',
+                  label: 'Concealed M12 Joinery',
+                  sub: 'Unbroken oiled cedar facade',
+                },
+                {
+                  value: formatMoney(baseMetrics.grandTotalJmd, siteSettings),
+                  label: `Base 9×7 (${baseMetrics.totalCassettes} pcs)`,
+                  sub: `${baseMetrics.footprintSqFt.toLocaleString()} sq ft · ${baseMetrics.materialsSummary.estimatedShopDays} shop days`,
+                },
+              ];
+            })().map((stat) => (
+              <div key={stat.label} className="space-y-0.5">
+                <p className="font-mono text-base sm:text-lg font-semibold text-[#FFFFFF] tabular-nums">
+                  {stat.value}
+                </p>
+                <p className="text-xs font-medium text-[#D9A77A]">{stat.label}</p>
+                <p className="text-[11px] text-[#9EA3A6]">{stat.sub}</p>
+              </div>
+            ))}
+          </div>
         </div>
+      </section>
+
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 pt-6 pb-8">
 
         {/* Soft Tonal Chapter Wayfinder with Live Scroll-Spy */}
         <nav
@@ -393,7 +377,7 @@ export function MonographHome({
             })}
           </div>
         </nav>
-      </section>
+      </div>
 
       {/* === 2. HARDWARE GALLERY: THE 6 CORE TIMBER CASSETTES === */}
       <section id="section-cassettes" className="scroll-mt-20 mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-12">

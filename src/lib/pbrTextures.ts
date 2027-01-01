@@ -315,21 +315,21 @@ export function createCorrugatedZincPbr(anisotropy = 4): PbrTextureSet {
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  const ridges = 20;
+  const ridges = 22;
   for (let x = 0; x < size; x++) {
     const phase = (x / size) * ridges * Math.PI * 2;
     const wave = Math.sin(phase) * 0.5 + 0.5;
-    const shade = Math.round(168 + wave * 54);
-    const cool = Math.round(shade * 1.03);
-    cCtx.fillStyle = `rgb(${shade}, ${Math.min(255, shade + 4)}, ${Math.min(255, cool + 6)})`;
+    const shade = Math.round(118 + wave * 78);
+    const cool = Math.round(shade * 1.05);
+    cCtx.fillStyle = `rgb(${shade}, ${Math.min(255, shade + 6)}, ${Math.min(255, cool + 10)})`;
     cCtx.fillRect(x, 0, 1, size);
 
-    const hVal = Math.round(28 + wave * 204);
+    const hVal = Math.round(18 + wave * 220);
     bCtx.fillStyle = `rgb(${hVal}, ${hVal}, ${hVal})`;
     bCtx.fillRect(x, 0, 1, size);
 
-    // Ridges reflect more cleanly than trough valleys
-    const rVal = Math.round(108 - wave * 36);
+    // Sunlit ridges carry tighter metallic sheen while valleys sit slightly rougher
+    const rVal = Math.round(122 - wave * 54);
     rCtx.fillStyle = `rgb(${rVal}, ${rVal}, ${rVal})`;
     rCtx.fillRect(x, 0, 1, size);
   }
@@ -1186,75 +1186,75 @@ export function createSkyDomeTexture(
   > = {
     morning: {
       stops: [
-        [0.0, '#3675BA'],
-        [0.22, '#5998D1'],
-        [0.4, '#88BDE6'],
-        [0.5, '#C8DFEF'],
-        [0.57, '#E8EBEC'],
-        [0.68, '#769878'],
-        [1.0, '#496348'],
+        [0.0, '#6298CD'],
+        [0.2, '#86B4DD'],
+        [0.39, '#B9D6EC'],
+        [0.5, '#E4EFF6'],
+        [0.57, '#F0F4F6'],
+        [0.68, '#6B8B59'],
+        [1.0, '#446238'],
       ],
       sunU: 0.72,
-      sunV: 0.38,
-      sunCore: 'rgba(255, 250, 232, 0.92)',
-      sunHalo: 'rgba(255, 238, 198, 0.34)',
-      cloudTop: 'rgba(255, 253, 248, 0.92)',
-      cloudShadow: 'rgba(170, 189, 208, 0.45)',
+      sunV: 0.34,
+      sunCore: 'rgba(255, 252, 242, 0.96)',
+      sunHalo: 'rgba(255, 238, 204, 0.36)',
+      cloudTop: 'rgba(255, 255, 255, 0.96)',
+      cloudShadow: 'rgba(156, 178, 200, 0.38)',
       cloudAlpha: 0.88,
     },
     midday: {
       stops: [
-        [0.0, '#2260A8'],
-        [0.22, '#3E84C9'],
-        [0.42, '#79B6E8'],
-        [0.51, '#BEDDF4'],
+        [0.0, '#12468E'],
+        [0.22, '#2B72BE'],
+        [0.42, '#6BAEE5'],
+        [0.51, '#BCE0F6'],
         [0.58, '#DCE8EE'],
-        [0.68, '#668C68'],
-        [1.0, '#415E42'],
+        [0.68, '#527856'],
+        [1.0, '#324B34'],
       ],
       sunU: 0.56,
-      sunV: 0.24,
-      sunCore: 'rgba(255, 255, 246, 0.95)',
-      sunHalo: 'rgba(235, 246, 255, 0.32)',
-      cloudTop: 'rgba(255, 255, 255, 0.95)',
-      cloudShadow: 'rgba(156, 178, 202, 0.48)',
-      cloudAlpha: 0.9,
+      sunV: 0.22,
+      sunCore: 'rgba(255, 255, 248, 0.98)',
+      sunHalo: 'rgba(225, 244, 255, 0.38)',
+      cloudTop: 'rgba(255, 255, 255, 0.96)',
+      cloudShadow: 'rgba(128, 156, 188, 0.54)',
+      cloudAlpha: 0.92,
     },
     golden: {
       stops: [
-        [0.0, '#3D6FA8'],
-        [0.2, '#6A97C4'],
-        [0.36, '#B8C8D4'],
-        [0.46, '#F2D6B4'],
-        [0.53, '#F8DFC0'],
-        [0.62, '#A79986'],
-        [1.0, '#505D49'],
+        [0.0, '#18447E'],
+        [0.18, '#3B6EA8'],
+        [0.34, '#8BA6C4'],
+        [0.45, '#EDB988'],
+        [0.52, '#F9C98E'],
+        [0.59, '#B68A6E'],
+        [1.0, '#344138'],
       ],
-      sunU: 0.26,
-      sunV: 0.42,
-      sunCore: 'rgba(255, 244, 212, 0.95)',
-      sunHalo: 'rgba(255, 198, 130, 0.44)',
-      cloudTop: 'rgba(255, 241, 218, 0.92)',
-      cloudShadow: 'rgba(145, 140, 152, 0.48)',
-      cloudAlpha: 0.88,
+      sunU: 0.24,
+      sunV: 0.41,
+      sunCore: 'rgba(255, 242, 198, 0.98)',
+      sunHalo: 'rgba(255, 174, 92, 0.58)',
+      cloudTop: 'rgba(255, 224, 180, 0.95)',
+      cloudShadow: 'rgba(92, 86, 114, 0.58)',
+      cloudAlpha: 0.92,
     },
     dusk: {
       stops: [
-        [0.0, '#132445'],
-        [0.22, '#223C68'],
-        [0.38, '#465F89'],
-        [0.48, '#9A7880'],
-        [0.54, '#E8A57E'],
-        [0.62, '#4A5164'],
-        [1.0, '#1C2634'],
+        [0.0, '#0B1630'],
+        [0.2, '#142950'],
+        [0.37, '#2E4775'],
+        [0.47, '#8E5A6C'],
+        [0.53, '#EA8D5B'],
+        [0.6, '#333B52'],
+        [1.0, '#111824'],
       ],
-      sunU: 0.22,
+      sunU: 0.21,
       sunV: 0.48,
-      sunCore: 'rgba(255, 194, 138, 0.82)',
-      sunHalo: 'rgba(235, 132, 92, 0.36)',
-      cloudTop: 'rgba(244, 174, 136, 0.72)',
-      cloudShadow: 'rgba(42, 54, 86, 0.65)',
-      cloudAlpha: 0.82,
+      sunCore: 'rgba(255, 180, 112, 0.9)',
+      sunHalo: 'rgba(235, 106, 62, 0.48)',
+      cloudTop: 'rgba(250, 154, 108, 0.8)',
+      cloudShadow: 'rgba(22, 30, 56, 0.72)',
+      cloudAlpha: 0.88,
     },
   };
 

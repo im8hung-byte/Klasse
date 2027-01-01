@@ -40,8 +40,8 @@ export const HOUSE_MEDIA = {
   },
   cutawayLiving: {
     src: '/src/assets/images/base_rear_9bay_mtn_true_1798761361965.jpg',
-    alt: 'Direct rear north elevation photograph of the strictly single-story 9-bay modular timber-cassette house (SO · SO · SV · SV · DR · SV · SV · SO · SO) with top/bottom louvered SV service vents, solid cedar entry door, level 50×26 inch clerestories, 6-inch half-round galvanized gutter, corrugated zinc mono-slope roof, and Blue Mountain ridges behind (no ocean on north side)',
-    caption: 'Base 9-Bay Rear Elevation (North) · Exact bay rhythm (SO·SO·SV·SV·DR·SV·SV·SO·SO) with 6" half-round galvanized gutter & misty Blue Mountain ridges.',
+    alt: 'Rear north elevation reference plate of the single-story 9-bay modular timber-cassette house (SO · SO · SV · SV · DR · SV · SV · SO · SO) with top/bottom louvered SV service vents, solid cedar entry door, level 50×26 inch clerestories, 6-inch half-round galvanized gutter, corrugated zinc mono-slope roof, and Blue Mountain ridges behind. Reference carport vehicles differ in orientation and model from the canonical Live 3D front lineup and omit the trail bikes.',
+    caption: 'Base 9-Bay Rear Elevation (North Reference Plate) · Exact bay rhythm (SO·SO·SV·SV·DR·SV·SV·SO·SO) & 6" gutter; vehicle models/direction differ from Live 3D.',
     dimensions: '9 × 50" Bays · 37.5 ft span · North Ridge View',
   },
   construction: {
@@ -58,8 +58,8 @@ export const HOUSE_MEDIA = {
   },
   livingDusk: {
     src: '/src/assets/images/compound_base_dusk_sw_v2_1798759008206.jpg',
-    alt: 'Wide pulled-back blue-hour twilight photograph of the strictly single-story 9-bay Jack’s Hill modular timber-cassette house glowing warmly on a low concrete curb across a lush green lawn with 9 strictly level rectangular 50×26 inch upper clerestories sitting directly beneath exposed 2×6 rafters and a sleek corrugated zinc roof, plus the detached lit 2-car steel-post garage 15 feet to the left against glittering Kingston city lights and Kingston Harbour',
-    caption: 'Stage 03 — Blue Hour Over Kingston · 9 glowing level 50×26" clerestories under exposed 2×6 rafters & lit detached 2-car garage overlooking Kingston Harbour.',
+    alt: 'Blue-hour twilight concept plate of the single-story 9-bay Jack’s Hill modular timber-cassette house showing an illuminated interior, a framed glass entry door (canonical front plate and Live 3D use a solid oiled-cedar DR door), 9 level rectangular 50×26 inch upper clerestories beneath exposed 2×6 rafters and a corrugated zinc roof, and the detached lit 2-car steel-post garage 15 feet left housing the Ford Police Interceptor Utility, BMW G80 M3 Competition, and two trail bikes against Kingston city lights',
+    caption: 'Stage 03 — Blue Hour Concept Plate · Lit 9-bay clerestories & detached garage vehicles (shows glass door variant; canonical DR bay is solid cedar).',
     dimensions: 'Passive Stack Cooling · Kingston Harbour Dusk',
   },
   singleCassetteScale: {
@@ -213,20 +213,20 @@ export const REALITY_ORBIT_FRAMES: RealityOrbitFrame[] = [
     angleDeg: 180,
     shortLabel: 'Rear',
     compass: 'N · 180°',
-    title: 'Rear 9-Bay Elevation (SO·SO·SV·SV·DR·SV·SV·SO·SO)',
-    subtitle: '9 exact 50" rear bays · louvered SV vents · 6" galvanized gutter · misty Blue Mountain ridges',
+    title: 'Rear 9-Bay Elevation (Reference Plate)',
+    subtitle: '9 exact 50" rear bays (SO·SO·SV·SV·DR·SV·SV·SO·SO) · carport vehicles differ from Live 3D front lineup',
     src: '/src/assets/images/base_rear_9bay_mtn_true_1798761361965.jpg',
-    alt: 'Direct rear north elevation of the strictly single-story 9-bay modular timber-cassette house (SO · SO · SV · SV · DR · SV · SV · SO · SO) with top and bottom louvered SV vents, solid oiled-cedar door, 6-inch half-round galvanized gutter, detached 2-car carport on right, and misty Blue Mountain ridges behind',
+    alt: 'Direct rear north elevation reference plate of the single-story 9-bay modular timber-cassette house (SO · SO · SV · SV · DR · SV · SV · SO · SO) with top and bottom louvered SV vents, solid oiled-cedar door, 6-inch half-round galvanized gutter, and Blue Mountain ridges behind. Reference carport shows substitute SUV/sedan positions without the trail bikes.',
   },
   {
     id: 'aerial-270',
     angleDeg: 270,
     shortLabel: 'Aerial NW',
     compass: 'NW · 270°',
-    title: 'Elevated Rear-Flank View & Blue Mountain Ridge',
-    subtitle: 'Single mono-slope zinc roof draining to 6" rear gutter · clean SV vents · wrapped glass clerestories',
+    title: 'Elevated Rear-Flank View (Reference Plate)',
+    subtitle: 'Mono-slope zinc roof to 6" rear gutter · reference carport differs in vehicle models, direction & bike spacing',
     src: '/src/assets/images/base_aerial_nw_fixed_1798763380841.jpg',
-    alt: 'Elevated three-quarter rear-flank photograph of the strictly single-story modular timber-cassette house with sleek mono-slope corrugated zinc roof draining to a 6-inch galvanized rear gutter, louvered SV rear bays, solid oiled-cedar rear door, continuous level framed 50×26 inch glass clerestories wrapping onto the side wall, detached 2-car carport on gravel, and misty Blue Mountain ridges behind',
+    alt: 'Elevated three-quarter rear-flank reference plate of the single-story modular timber-cassette house with sleek mono-slope corrugated zinc roof draining to a 6-inch galvanized rear gutter, louvered SV rear bays, solid oiled-cedar rear door, continuous level framed 50×26 inch glass clerestories, and misty Blue Mountain ridges behind. Reference carport shows substitute black SUV and blue sedan facing north with trail bikes between them; canonical vehicle spec is shown in Live 3D and Front plate.',
   },
 ];
 
@@ -234,10 +234,10 @@ export const REALITY_SPECIAL_VIEWS = {
   aerial: {
     id: 'aerial',
     shortLabel: 'Aerial NW',
-    title: 'Elevated Rear-Flank View, Mono-Slope Roof & Blue Mountains',
-    subtitle: 'Level 50×26" clerestories beneath a single 2%-fall corrugated zinc roof draining to the 6" rear gutter',
+    title: 'Elevated Rear-Flank View (Reference Plate)',
+    subtitle: 'Mono-slope zinc roof to 6" rear gutter · use Live 3D for canonical vehicle models & positions',
     src: '/src/assets/images/base_aerial_nw_fixed_1798763380841.jpg',
-    alt: 'Elevated three-quarter rear-flank overview of the strictly single-story modular timber-cassette house with mono-slope corrugated zinc roof, louvered SV rear bays, solid cedar door, wrapped level glass clerestories, detached 2-car carport, and misty Blue Mountain ridges',
+    alt: 'Elevated three-quarter rear-flank reference plate of the single-story modular timber-cassette house with mono-slope corrugated zinc roof, louvered SV rear bays, solid cedar door, wrapped level glass clerestories, and misty Blue Mountain ridges; carport shows substitute north-facing vehicles.',
   },
   inside: {
     id: 'inside',
@@ -258,9 +258,9 @@ export const REALITY_SPECIAL_VIEWS = {
   dusk: {
     id: 'dusk',
     shortLabel: 'Blue Hour',
-    title: 'Blue Hour Compound & Kingston City Lights',
-    subtitle: '9 glowing level 50×26" clerestories directly under exposed 2×6 rafters · lit detached gravel garage',
+    title: 'Blue Hour Concept Plate & Kingston Lights',
+    subtitle: '9 glowing level 50×26" clerestories · glass door variant (canonical DR bay is solid cedar)',
     src: '/src/assets/images/compound_base_dusk_sw_v2_1798759008206.jpg',
-    alt: 'Wide pulled-back blue-hour twilight photograph of the strictly single-story 9-bay Jack’s Hill modular timber-cassette house with 9 strictly level 50×26 inch clerestories glowing warmly directly beneath exposed 2×6 rafters and a sleek corrugated zinc roof overlooking Kingston Harbour lights',
+    alt: 'Blue-hour concept plate of the single-story 9-bay Jack’s Hill modular timber-cassette house with 9 level 50×26 inch clerestories glowing beneath exposed 2×6 rafters and a corrugated zinc roof, glass-framed door variant, and detached lit 2-car garage with Ford Police Interceptor Utility, BMW G80 M3, and two trail bikes',
   },
 } as const;

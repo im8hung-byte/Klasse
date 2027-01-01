@@ -169,7 +169,7 @@ export function HouseBuilderWorkspace({
   onUndo,
   onRedo,
 }: HouseBuilderWorkspaceProps) {
-  const [builderSubMode, setBuilderSubMode] = useState<'reality' | 'house' | 'site'>('house');
+  const [builderSubMode, setBuilderSubMode] = useState<'reality' | 'house' | 'site'>('reality');
   const [realityViewMode, setRealityViewMode] = useState<RealityViewMode>('orbit');
   const [inspectorStep, setInspectorStep] = useState<'baseline' | 'envelope' | 'takeoff' | 'export'>('baseline');
   const [bayFamilyTab, setBayFamilyTab] = useState<CassetteSlotKind>('lower');
@@ -182,7 +182,7 @@ export function HouseBuilderWorkspace({
   }, [inspectorStep]);
   const [activeSide, setActiveSide] = useState<WallSide>('front');
   const [sunPreset, setSunPreset] = useState<SunPresetId>('morning');
-  const [cameraView, setCameraView] = useState<CameraViewMode>('perspective');
+  const [cameraView, setCameraView] = useState<CameraViewMode>('hero');
   const [placementMode, setPlacementMode] = useState<SitePlacementMode>('hillside');
   const [hillsidePitchDeg, setHillsidePitchDeg] = useState<number>(selectedParcel.defaultPitchDeg);
   const [assemblyTrigger, setAssemblyTrigger] = useState<number>(0);
@@ -349,20 +349,18 @@ export function HouseBuilderWorkspace({
   }, [config.presetId]);
 
   return (
-    <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-4 space-y-4">
-      {/* Google Carbon Soft Sculptural CAD Studio Header */}
-      <div className="bg-[#FFFFFF] rounded-[28px] border border-[#E3E5E2] shadow-[0_4px_20px_-8px_rgba(19,19,20,0.06)] px-5 sm:px-6 py-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-mono text-[11px] font-medium text-[#8F5B30]">
-              {siteSettings.brandName} · Real-Time 3D Architectural Configurator
-            </p>
-            <h1 className="font-display text-lg sm:text-xl font-semibold text-[#131314] leading-tight mt-0.5 tracking-tight">
-              3D House &amp; Site Configurator
+    <section className="mx-auto max-w-[1440px] px-3 sm:px-6 lg:px-8 py-3 space-y-3">
+      {/* Sleek Single-Row Tesla-Style Studio Command Header */}
+      <div className="bg-[#FFFFFF] rounded-2xl border border-[#E3E5E2] shadow-[0_2px_14px_-6px_rgba(19,19,20,0.06)] px-4 sm:px-5 py-2.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h1 className="font-display text-base sm:text-lg font-semibold text-[#131314] leading-tight tracking-tight whitespace-nowrap">
+              3D Reality Studio
             </h1>
-            <p className="font-mono text-xs text-[#5F6368] tabular-nums mt-0.5">
-              {activePreset.name} · {metrics.baysX} × {metrics.baysZ || 1} Bays · {metrics.frontSpanFt} ft span ·{' '}
-              {config.specSystem === 'locked-timber' ? '50×90 Locked Timber' : '50×98 Live Spec'}
+            <span className="hidden md:inline text-[#D6D9D5]">|</span>
+            <p className="hidden md:inline font-mono text-[11px] text-[#5F6368] tabular-nums truncate">
+              {activePreset.name} · {metrics.baysX}×{metrics.baysZ || 1} Bays · {metrics.frontSpanFt} ft ·{' '}
+              {config.specSystem === 'locked-timber' ? '50×90 Timber' : '50×98 Live'}
             </p>
           </div>
 
@@ -416,7 +414,7 @@ export function HouseBuilderWorkspace({
               }`}
             >
               <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-              Concept Plates
+              Plates
             </button>
             <button
               type="button"
@@ -608,15 +606,15 @@ export function HouseBuilderWorkspace({
         </div>
         </div>
 
-        {/* Unified All-Breakpoint House Size Strip synced to Reality Photo + Live 3D Capabilities */}
+        {/* Compact Inline House Size Strip */}
         <div
           data-testid="house-size-strip"
-          className="pt-2.5 border-t border-[#E3E5E2] flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          className="pt-2 border-t border-[#E3E5E2]/80 flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           role="group"
           aria-label="House size and Reality View model switcher"
         >
           <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] shrink-0 mr-1">
-            House Size
+            Model
           </span>
           {(['one-piece', 'front', 'mini', 'hall', 'base', 'square-40'] as PresetId[]).map((pid) => {
             const p = HOUSE_PRESETS[pid];
@@ -628,29 +626,17 @@ export function HouseBuilderWorkspace({
                 type="button"
                 data-testid={`size-pill-${pid}`}
                 onClick={() => onSelectPreset(pid)}
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-[#131314] text-[#F2F3F1] border-[#131314] shadow-sm'
                     : 'bg-[#EFF1EE] text-[#131314] border-[#E3E5E2] hover:border-[#131314]/35'
                 }`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    cap.hasFullOrbitPhotos
-                      ? 'bg-[#D9A77A]'
-                      : cap.hasDualWallPhoto
-                        ? 'bg-[#D9A77A]'
-                        : cap.photographedSides.length > 0
-                          ? 'bg-[#8F5B30]'
-                          : 'bg-[#5BB974]'
-                  }`}
-                />
                 <span className="text-[11px] font-semibold">{p.name}</span>
                 <span className={`font-mono text-[10px] tabular-nums ${active ? 'text-[#C4C7C5]' : 'text-[#5F6368]'}`}>
                   {p.baysX}×{p.baysZ || 1}
                 </span>
-                <span className={`hidden sm:inline font-mono text-[9px] ${active ? 'text-[#D9A77A]' : 'text-[#5F6368]'}`}>
+                <span className={`hidden xl:inline font-mono text-[9px] ${active ? 'text-[#D9A77A]' : 'text-[#5F6368]'}`}>
                   {cap.photoLabel}
                 </span>
               </button>
@@ -712,7 +698,7 @@ export function HouseBuilderWorkspace({
             inspectorCollapsed ? 'lg:col-span-12' : 'lg:col-span-8'
           } flex flex-col overflow-hidden rounded-[28px] border border-[#E3E5E2] bg-[#FFFFFF] shadow-[0_8px_28px_-12px_rgba(19,19,20,0.08)] transition-all`}
         >
-          <div className="aspect-[16/10] sm:aspect-auto sm:h-[490px] lg:h-[520px] xl:h-[545px] w-full relative bg-[#131314]">
+          <div className="aspect-[16/10] sm:aspect-auto sm:h-[540px] lg:h-[590px] xl:h-[620px] w-full relative bg-[#0E0F10]">
             <RealityViewport360
               config={config}
               sunPreset={sunPreset}
@@ -762,7 +748,7 @@ export function HouseBuilderWorkspace({
             {builderSubMode !== 'site' && layers.cutaway && (
               <div
                 data-testid="cutaway-utilization-badge"
-                className="pointer-events-none absolute bottom-3.5 left-4 z-20 inline-flex items-center gap-2 rounded-full bg-[#131314]/92 backdrop-blur-md border border-white/15 px-3.5 py-1.5 font-mono text-[11px] text-[#F2F3F1] shadow-lg"
+                className="pointer-events-none absolute bottom-14 left-4 z-20 inline-flex items-center gap-2 rounded-full bg-[#0E0F10]/92 border border-white/14 px-3.5 py-1.5 font-mono text-[11px] text-[#F2F3F1] shadow-lg"
               >
                 <span
                   className={`w-2 h-2 rounded-full ${

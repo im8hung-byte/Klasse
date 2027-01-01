@@ -877,9 +877,9 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#F7F8F7] text-[#131314] flex flex-col">
-      {/* Floating Google Carbon Capsule Navigation Bar (Zero Blue · Soft Organic Geometry) */}
-      <header className="sticky top-0 z-40 px-3 sm:px-5 pt-2.5 pb-1.5 bg-[#F7F8F7]/85 backdrop-blur-md">
-        <div className="mx-auto max-w-[1440px] h-14 px-3 sm:px-4 rounded-full bg-[#131314] text-[#F2F3F1] border border-white/[0.08] shadow-[0_12px_32px_-12px_rgba(19,19,20,0.42)] flex items-center justify-between gap-2 sm:gap-5">
+      {/* Seamless Full-Width Obsidian Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-[#0E0F10] border-b border-white/[0.08] text-[#F2F3F1]">
+        <div className="mx-auto max-w-[1440px] h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"

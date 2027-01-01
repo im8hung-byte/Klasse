@@ -55,7 +55,8 @@ export type CameraViewMode =
   | 'front-elev'
   | 'right-elev'
   | 'rear-elev'
-  | 'left-elev';
+  | 'left-elev'
+  | 'aerial-nw';
 
 export interface BuilderLayerVisibility {
   lower: boolean;
@@ -218,14 +219,24 @@ export function HouseViewport3D({
     interiorGlow2: THREE.PointLight;
     interiorGlow3: THREE.PointLight;
     interiorSpill: THREE.PointLight;
+    bollardGlow: THREE.PointLight;
     clickableMeshes: THREE.Object3D[];
     animatedLayers: { obj: THREE.Object3D; targetY: number; order: number }[];
     disposableMaterials: THREE.Material[];
     disposeGarageMaterials: (() => void) | null;
+    setGarageLightingMode: ((preset: SunPresetId) => void) | null;
+    cameraGoal: {
+      pos: THREE.Vector3;
+      target: THREE.Vector3;
+      fov: number;
+      active: boolean;
+    };
     isSoftwareGl: boolean;
     requestRender: () => void;
     materials: HouseMaterialBank;
   } | null>(null);
+  const sunPresetRef = useRef<SunPresetId>(sunPreset);
+  sunPresetRef.current = sunPreset;
 
   // Mount Three.js once with physical sky-derived PMREM IBL, normal-mapped PBR materials,
   // GPU EffectComposer bloom pipeline, and coalesced on-demand rendering.
@@ -252,13 +263,13 @@ export function HouseViewport3D({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xe6dccd, 0.0042);
+    scene.fog = new THREE.FogExp2(0xd2e3f0, 0.0014);
 
     // Physical Caribbean sky dome + real sky-derived PMREM environment reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
 
-    const skyTex = createSkyDomeTexture('golden');
+    const skyTex = createSkyDomeTexture('morning');
     const initialEnvRT = pmrem.fromEquirectangular(skyTex);
     scene.environment = initialEnvRT.texture;
 
@@ -301,47 +312,51 @@ export function HouseViewport3D({
     }
 
     // Physical Outdoor Caribbean Sun & Bounce Rig
-    const hemiLight = new THREE.HemisphereLight(0xd9ecff, 0x627452, 0.92);
+    const hemiLight = new THREE.HemisphereLight(0xcde2f7, 0x45583a, 0.72);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffe1ba, 2.75);
-    sunLight.position.set(-22, 13, 18);
+    const sunLight = new THREE.DirectionalLight(0xffd296, 3.15);
+    sunLight.position.set(-25, 11.5, 18);
     if (!isSoftwareGl) {
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 2;
-      sunLight.shadow.camera.far = 90;
-      sunLight.shadow.camera.left = -20;
-      sunLight.shadow.camera.right = 20;
-      sunLight.shadow.camera.top = 20;
-      sunLight.shadow.camera.bottom = -20;
-      sunLight.shadow.bias = -0.00025;
-      sunLight.shadow.normalBias = 0.018;
-      sunLight.shadow.radius = 2.4;
+      sunLight.shadow.camera.far = 110;
+      sunLight.shadow.camera.left = -30;
+      sunLight.shadow.camera.right = 24;
+      sunLight.shadow.camera.top = 24;
+      sunLight.shadow.camera.bottom = -22;
+      sunLight.shadow.bias = -0.00022;
+      sunLight.shadow.normalBias = 0.016;
+      sunLight.shadow.radius = 2.6;
     }
     scene.add(sunLight);
 
-    // Cool Blue Mountain atmospheric skylight fill
-    const rimLight = new THREE.DirectionalLight(0xa8ccf0, 0.58);
+    // Subtle cool Blue Mountain atmospheric rim fill (keeps shadow side rich, never washed out)
+    const rimLight = new THREE.DirectionalLight(0x8cb4e0, 0.42);
     rimLight.position.set(18, 14, -18);
     scene.add(rimLight);
 
-    // Warm 2700K Interior Architectural Pendant Lights + subtle threshold warm spill
-    const interiorGlow = new THREE.PointLight(0xffb55c, 1.4, 18, 1.35);
+    // Warm 2700K Interior Architectural Pendant Lights + threshold & path bollard glow
+    const interiorGlow = new THREE.PointLight(0xffae52, 1.85, 20, 1.35);
     interiorGlow.position.set(-2.4, 2.38, 0.25);
     scene.add(interiorGlow);
 
-    const interiorGlow2 = new THREE.PointLight(0xffb55c, 1.3, 18, 1.35);
+    const interiorGlow2 = new THREE.PointLight(0xffae52, 1.75, 20, 1.35);
     interiorGlow2.position.set(0.3, 2.38, -0.15);
     scene.add(interiorGlow2);
 
-    const interiorGlow3 = new THREE.PointLight(0xffb55c, 1.2, 16, 1.35);
+    const interiorGlow3 = new THREE.PointLight(0xffae52, 1.6, 18, 1.35);
     interiorGlow3.position.set(2.9, 2.38, 0.25);
     scene.add(interiorGlow3);
 
-    const interiorSpill = new THREE.PointLight(0xffad52, 0.35, 16, 1.45);
+    const interiorSpill = new THREE.PointLight(0xffa444, 0.65, 18, 1.4);
     interiorSpill.position.set(0.2, 1.75, 5.2);
     scene.add(interiorSpill);
+
+    const bollardGlow = new THREE.PointLight(0xffb45c, 0.4, 14, 1.5);
+    bollardGlow.position.set(-7.8, 0.68, 2.2);
+    scene.add(bollardGlow);
 
     // Generate high-res Sobel normal-mapped procedural PBR textures
     const maxAniso = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -374,89 +389,90 @@ export function HouseViewport3D({
 
     const materials: HouseMaterialBank = {
       cedarPly: new THREE.MeshStandardMaterial({
-        color: 0xe6ad72,
+        color: 0xd9bfa4,
         map: plyPbr.map,
         normalMap: plyPbr.normalMap,
-        normalScale: new THREE.Vector2(0.92, 0.92),
+        normalScale: new THREE.Vector2(1.08, 1.08),
         roughnessMap: plyPbr.roughnessMap,
         roughness: 0.56,
-        metalness: 0.03,
-        envMapIntensity: 0.72,
+        metalness: 0.02,
+        envMapIntensity: 0.62,
       }),
       cedarFrame: new THREE.MeshStandardMaterial({
-        color: 0xd99b5e,
+        color: 0xc2a384,
         map: framePbr.map,
         normalMap: framePbr.normalMap,
-        normalScale: new THREE.Vector2(0.95, 0.95),
+        normalScale: new THREE.Vector2(1.12, 1.12),
         roughnessMap: framePbr.roughnessMap,
         roughness: 0.58,
-        metalness: 0.03,
-        envMapIntensity: 0.68,
+        metalness: 0.02,
+        envMapIntensity: 0.58,
       }),
-      // Warm sunlit oiled-cedar louver slats catching golden raking sunlight
+      // Rich oiled walnut-cedar louver slats matching Overview hero photograph
       cedarLouver: new THREE.MeshStandardMaterial({
-        color: 0xd69658,
+        color: 0xc8a888,
         map: framePbr.map,
         normalMap: framePbr.normalMap,
-        normalScale: new THREE.Vector2(0.75, 0.75),
-        roughness: 0.52,
-        metalness: 0.03,
-        envMapIntensity: 0.76,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughness: 0.54,
+        metalness: 0.02,
+        envMapIntensity: 0.64,
       }),
+      // Architectural metallic galvalume/zinc corrugated roof (deep ridge contrast, never flat white)
       zincRoof: new THREE.MeshStandardMaterial({
-        color: 0xf4f7fa,
+        color: 0xb5c0ca,
         map: zincPbr.map,
         normalMap: zincPbr.normalMap,
-        normalScale: new THREE.Vector2(1.55, 1.55),
+        normalScale: new THREE.Vector2(1.85, 1.85),
         roughnessMap: zincPbr.roughnessMap,
-        roughness: 0.34,
-        metalness: 0.72,
-        envMapIntensity: 1.45,
+        roughness: 0.3,
+        metalness: 0.8,
+        envMapIntensity: 1.65,
       }),
       zincTrim: new THREE.MeshStandardMaterial({
-        color: 0xcfd6dc,
-        roughness: 0.28,
-        metalness: 0.78,
-        envMapIntensity: 1.35,
+        color: 0x9aa6b2,
+        roughness: 0.25,
+        metalness: 0.84,
+        envMapIntensity: 1.45,
       }),
       concrete: new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: 0xf4f0e8,
         map: concretePbr.map,
         normalMap: concretePbr.normalMap,
-        normalScale: new THREE.Vector2(0.95, 0.95),
+        normalScale: new THREE.Vector2(1.05, 1.05),
         roughnessMap: concretePbr.roughnessMap,
-        roughness: 0.9,
-        metalness: 0.01,
-        envMapIntensity: 0.45,
+        roughness: 0.86,
+        metalness: 0.02,
+        envMapIntensity: 0.55,
       }),
       gravel: new THREE.MeshStandardMaterial({
-        color: 0xeae5dc,
+        color: 0xe6dfd3,
         map: gravelPbr.map,
         normalMap: gravelPbr.normalMap,
-        normalScale: new THREE.Vector2(1.35, 1.35),
-        roughness: 0.95,
+        normalScale: new THREE.Vector2(1.5, 1.5),
+        roughness: 0.94,
         metalness: 0.0,
-        envMapIntensity: 0.35,
+        envMapIntensity: 0.38,
       }),
-      // Photorealistic clear architectural glass with crisp sky Fresnel sheen
+      // Crisp dark architectural Fresnel glazing revealing glowing 2700K interiors inside
       glass: new THREE.MeshPhysicalMaterial({
-        color: 0xb7d6e8,
-        roughness: 0.05,
-        metalness: 0.1,
-        opacity: 0.46,
+        color: 0x1b2d38,
+        roughness: 0.04,
+        metalness: 0.14,
+        opacity: 0.32,
         transparent: true,
         ior: 1.52,
-        reflectivity: 0.95,
+        reflectivity: 0.98,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        envMapIntensity: 2.15,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 2.35,
         depthWrite: false,
       }),
       anodized: new THREE.MeshStandardMaterial({
-        color: 0x262422,
-        roughness: 0.38,
-        metalness: 0.65,
-        envMapIntensity: 1.0,
+        color: 0x1e1d1b,
+        roughness: 0.34,
+        metalness: 0.72,
+        envMapIntensity: 1.15,
       }),
       stainless: new THREE.MeshStandardMaterial({
         color: 0xd9dde0,
@@ -582,12 +598,12 @@ export function HouseViewport3D({
         roughness: 0.94,
       }),
       seaMat: new THREE.MeshStandardMaterial({
-        color: 0x568fb0,
+        color: 0x5c96b4,
         normalMap: seaWaveNormal.map,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 0.14,
-        metalness: 0.64,
-        envMapIntensity: 1.7,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.24,
+        metalness: 0.36,
+        envMapIntensity: 1.35,
       }),
       rayProxy: new THREE.MeshBasicMaterial({ visible: false }),
       guideWire: new THREE.LineBasicMaterial({
@@ -626,13 +642,38 @@ export function HouseViewport3D({
       rafId = 0;
       if (disposed) return;
 
+      let cameraGliding = false;
+      const goal = sceneRefs.current?.cameraGoal;
+      if (goal?.active) {
+        const lerpAlpha = isSoftwareGl ? 1.0 : 0.16;
+        camera.position.lerp(goal.pos, lerpAlpha);
+        controls.target.lerp(goal.target, lerpAlpha);
+        if (Math.abs(camera.fov - goal.fov) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, goal.fov, lerpAlpha);
+          camera.updateProjectionMatrix();
+        }
+        const remaining =
+          camera.position.distanceTo(goal.pos) +
+          controls.target.distanceTo(goal.target);
+        if (remaining < 0.04 || lerpAlpha >= 1.0) {
+          camera.position.copy(goal.pos);
+          controls.target.copy(goal.target);
+          camera.fov = goal.fov;
+          camera.updateProjectionMatrix();
+          goal.active = false;
+        } else {
+          cameraGliding = true;
+        }
+        needsRender = true;
+      }
+
       const dampingMoving = controls.update();
-      if (needsRender || dampingMoving) {
+      if (needsRender || dampingMoving || cameraGliding) {
         drawOnce();
         needsRender = false;
       }
 
-      if (dampingMoving) {
+      if (dampingMoving || cameraGliding) {
         if (isSoftwareGl) {
           timerId = window.setTimeout(() => {
             timerId = 0;
@@ -644,6 +685,12 @@ export function HouseViewport3D({
       }
     };
 
+    const handleControlStart = () => {
+      if (sceneRefs.current?.cameraGoal.active) {
+        sceneRefs.current.cameraGoal.active = false;
+      }
+    };
+    controls.addEventListener('start', handleControlStart);
     controls.addEventListener('change', requestRender);
 
     // Raycast bay-swap click without interfering with orbit drag
@@ -723,10 +770,18 @@ export function HouseViewport3D({
       interiorGlow2,
       interiorGlow3,
       interiorSpill,
+      bollardGlow,
       clickableMeshes: [],
       animatedLayers: [],
       disposableMaterials: [],
       disposeGarageMaterials: null,
+      setGarageLightingMode: null,
+      cameraGoal: {
+        pos: camera.position.clone(),
+        target: controls.target.clone(),
+        fov: camera.fov,
+        active: false,
+      },
       isSoftwareGl,
       requestRender,
       materials,
@@ -796,68 +851,68 @@ export function HouseViewport3D({
       }
     > = {
       morning: {
-        fog: 0xd0e4f2,
-        fogDensity: 0.002,
-        sunPos: [24, 17, 16],
-        sunColor: 0xfff3de,
-        sunInt: 2.85,
-        hemiSky: 0xd0e8ff,
-        hemiGround: 0x627a54,
-        hemiInt: 1.0,
-        rimColor: 0xb9d6f4,
-        rimInt: 0.52,
-        interiorInt: 0.4,
-        pendantEmissive: 0.45,
-        bloomStrength: 0.14,
-        exposure: 1.08,
+        fog: 0xd0e2f0,
+        fogDensity: 0.0014,
+        sunPos: [20, 20, 18],
+        sunColor: 0xfff8ee,
+        sunInt: 2.75,
+        hemiSky: 0xdceeff,
+        hemiGround: 0x628546,
+        hemiInt: 0.92,
+        rimColor: 0xbad6f2,
+        rimInt: 0.42,
+        interiorInt: 0.55,
+        pendantEmissive: 0.6,
+        bloomStrength: 0.12,
+        exposure: 1.05,
       },
       midday: {
-        fog: 0xc2def2,
-        fogDensity: 0.0014,
-        sunPos: [12, 32, 14],
-        sunColor: 0xfffcf6,
-        sunInt: 3.1,
-        hemiSky: 0xdef0ff,
-        hemiGround: 0x6c845c,
-        hemiInt: 1.12,
-        rimColor: 0xc2def7,
-        rimInt: 0.48,
-        interiorInt: 0.18,
-        pendantEmissive: 0.25,
+        fog: 0xb4d4ec,
+        fogDensity: 0.0012,
+        sunPos: [14, 34, 15],
+        sunColor: 0xfffaf0,
+        sunInt: 3.35,
+        hemiSky: 0xcce8ff,
+        hemiGround: 0x526a48,
+        hemiInt: 0.78,
+        rimColor: 0x9ec8f2,
+        rimInt: 0.36,
+        interiorInt: 0.22,
+        pendantEmissive: 0.28,
         bloomStrength: 0.12,
-        exposure: 1.06,
+        exposure: 1.04,
       },
       golden: {
-        fog: 0xe6d3bc,
-        fogDensity: 0.0034,
-        sunPos: [-25, 11.5, 18],
-        sunColor: 0xffd093,
-        sunInt: 2.95,
-        hemiSky: 0xd3e2f5,
-        hemiGround: 0x6d7050,
-        hemiInt: 0.88,
-        rimColor: 0x99bce4,
-        rimInt: 0.56,
-        interiorInt: 1.45,
-        pendantEmissive: 1.55,
-        bloomStrength: 0.18,
-        exposure: 1.09,
+        fog: 0xddbda0,
+        fogDensity: 0.0029,
+        sunPos: [-26, 10.5, 17],
+        sunColor: 0xffc37b,
+        sunInt: 3.45,
+        hemiSky: 0x9bb8df,
+        hemiGround: 0x4c4c38,
+        hemiInt: 0.62,
+        rimColor: 0x7ba4d8,
+        rimInt: 0.42,
+        interiorInt: 2.25,
+        pendantEmissive: 2.05,
+        bloomStrength: 0.22,
+        exposure: 1.08,
       },
       dusk: {
-        fog: 0x2c3f62,
-        fogDensity: 0.0042,
-        sunPos: [-22, 6.5, 12],
-        sunColor: 0xf7a474,
-        sunInt: 0.62,
-        hemiSky: 0x3b5c92,
-        hemiGround: 0x202b32,
-        hemiInt: 0.44,
-        rimColor: 0x5c82bf,
-        rimInt: 0.36,
-        interiorInt: 7.4,
-        pendantEmissive: 4.5,
-        bloomStrength: 0.36,
-        exposure: 1.08,
+        fog: 0x1c2c4a,
+        fogDensity: 0.0038,
+        sunPos: [-24, 5.5, 12],
+        sunColor: 0xf7965c,
+        sunInt: 0.75,
+        hemiSky: 0x2c4a80,
+        hemiGround: 0x18222a,
+        hemiInt: 0.38,
+        rimColor: 0x4e75b5,
+        rimInt: 0.38,
+        interiorInt: 9.2,
+        pendantEmissive: 5.2,
+        bloomStrength: 0.42,
+        exposure: 1.1,
       },
     };
 
@@ -887,8 +942,10 @@ export function HouseViewport3D({
     refs.interiorGlow.intensity = p.interiorInt;
     refs.interiorGlow2.intensity = p.interiorInt * 0.92;
     refs.interiorGlow3.intensity = p.interiorInt * 0.88;
-    refs.interiorSpill.intensity = sunPreset === 'dusk' ? 2.6 : sunPreset === 'golden' ? 0.55 : 0.0;
+    refs.interiorSpill.intensity = sunPreset === 'dusk' ? 3.8 : sunPreset === 'golden' ? 1.15 : 0.12;
+    refs.bollardGlow.intensity = sunPreset === 'dusk' ? 4.4 : sunPreset === 'golden' ? 1.35 : 0.0;
     refs.materials.pendantLamp.emissiveIntensity = p.pendantEmissive;
+    refs.setGarageLightingMode?.(sunPreset);
     if (refs.bloomPass) {
       refs.bloomPass.strength = p.bloomStrength;
     }
@@ -912,58 +969,69 @@ export function HouseViewport3D({
     const baseY = config.floorType === 'ply-cassettes' ? 0.48 : 0.26;
     const targetMidY = foundationOnly ? 0.65 : 1.55;
 
+    let targetFov = 38;
+    const goalPos = new THREE.Vector3();
+    const goalTarget = new THREE.Vector3();
+
     if (cameraView === 'hero') {
-      // Wide pulled-back 24mm Hero 3/4 framing full single-story house, 15-ft lawn gap, detached 2-car garage & skyline
-      refs.camera.fov = 39;
-      refs.camera.updateProjectionMatrix();
-      refs.camera.position.set(centerShiftX - compoundSpan * 0.64, 4.9, compoundSpan * 1.24);
-      refs.controls.target.set(centerShiftX + 0.6, targetMidY, 0.2);
+      // Straight-on slightly elevated 24mm framing matching the Overview hero plate (garage left, lawn gap, house right, harbour + Blue Mountains behind)
+      targetFov = 39;
+      goalPos.set(centerShiftX - 0.6, 4.45, compoundSpan * 1.32);
+      goalTarget.set(centerShiftX + 0.15, targetMidY + 0.15, -0.8);
     } else if (cameraView === 'perspective') {
-      refs.camera.fov = 40;
-      refs.camera.updateProjectionMatrix();
-      refs.camera.position.set(centerShiftX + compoundSpan * 0.56, foundationOnly ? 7.2 : 5.4, compoundSpan * 1.12);
-      refs.controls.target.set(centerShiftX, targetMidY, 0.2);
+      targetFov = 38;
+      goalPos.set(centerShiftX + compoundSpan * 0.54, foundationOnly ? 7.2 : 4.75, compoundSpan * 1.06);
+      goalTarget.set(centerShiftX, targetMidY - 0.08, 0.2);
     } else if (cameraView === 'iso') {
-      refs.camera.fov = 36;
-      refs.camera.updateProjectionMatrix();
-      refs.camera.position.set(centerShiftX + compoundSpan * 0.92, compoundSpan * 0.78, compoundSpan * 0.98);
-      refs.controls.target.set(centerShiftX, targetMidY * 0.85, 0);
+      targetFov = 35;
+      goalPos.set(centerShiftX + compoundSpan * 0.9, compoundSpan * 0.72, compoundSpan * 0.96);
+      goalTarget.set(centerShiftX, targetMidY * 0.85, 0);
     } else if (cameraView === 'top') {
-      refs.camera.fov = 38;
-      refs.camera.updateProjectionMatrix();
-      refs.camera.position.set(centerShiftX, compoundSpan * 1.38, 0.01);
-      refs.controls.target.set(centerShiftX, baseY * 0.5, 0);
+      targetFov = 37;
+      goalPos.set(centerShiftX, compoundSpan * 1.38, 0.01);
+      goalTarget.set(centerShiftX, baseY * 0.5, 0);
     } else if (cameraView === 'inside') {
-      refs.camera.fov = 48;
-      refs.camera.updateProjectionMatrix();
-      refs.camera.position.set(-widthM * 0.24, baseY + 1.56, depthM * 0.22);
-      refs.controls.target.set(widthM * 0.22, baseY + 1.46, -depthM * 0.22);
+      targetFov = 48;
+      goalPos.set(-widthM * 0.24, baseY + 1.54, depthM * 0.22);
+      goalTarget.set(widthM * 0.22, baseY + 1.44, -depthM * 0.22);
     } else if (cameraView === 'front-elev') {
-      refs.camera.fov = 44;
-      refs.camera.updateProjectionMatrix();
-      const dist = Math.max(7.4, widthM * 1.12);
-      refs.camera.position.set(0, targetMidY + 1.05, depthM * 0.5 + dist);
-      refs.controls.target.set(0, targetMidY + 0.15, 0);
+      targetFov = 42;
+      const dist = Math.max(7.8, widthM * 1.1);
+      goalPos.set(0, targetMidY + 0.85, depthM * 0.5 + dist);
+      goalTarget.set(0, targetMidY + 0.08, 0);
     } else if (cameraView === 'rear-elev') {
-      refs.camera.fov = 44;
-      refs.camera.updateProjectionMatrix();
-      const dist = Math.max(7.4, widthM * 1.12);
-      refs.camera.position.set(0, targetMidY + 1.05, -(depthM * 0.5 + dist));
-      refs.controls.target.set(0, targetMidY + 0.15, 0);
+      targetFov = 46;
+      goalPos.set(centerShiftX + 0.4, 3.85, -compoundSpan * 0.92);
+      goalTarget.set(centerShiftX, targetMidY + 0.12, 0.2);
+    } else if (cameraView === 'aerial-nw') {
+      targetFov = 44;
+      goalPos.set(centerShiftX - compoundSpan * 0.48, 8.2, -compoundSpan * 0.88);
+      goalTarget.set(centerShiftX + 0.2, targetMidY - 0.1, 0.2);
     } else if (cameraView === 'right-elev') {
-      refs.camera.fov = 44;
-      refs.camera.updateProjectionMatrix();
-      const dist = Math.max(7.2, depthM * 1.08);
-      refs.camera.position.set(widthM * 0.5 + dist, targetMidY + 1.25, 0.8);
-      refs.controls.target.set(0, targetMidY + 0.15, 0);
+      targetFov = 42;
+      const dist = Math.max(7.4, depthM * 1.08);
+      goalPos.set(widthM * 0.5 + dist, targetMidY + 1.1, 0.8);
+      goalTarget.set(0, targetMidY + 0.1, 0);
     } else if (cameraView === 'left-elev') {
-      refs.camera.fov = 44;
-      refs.camera.updateProjectionMatrix();
-      const dist = Math.max(7.2, depthM * 1.08);
-      refs.camera.position.set(-(widthM * 0.5 + dist), targetMidY + 1.25, 0.8);
-      refs.controls.target.set(0, targetMidY + 0.15, 0);
+      targetFov = 42;
+      const dist = Math.max(7.4, depthM * 1.08);
+      goalPos.set(-(widthM * 0.5 + dist), targetMidY + 1.1, 0.8);
+      goalTarget.set(0, targetMidY + 0.1, 0);
     }
-    refs.controls.update();
+
+    if (refs.isSoftwareGl) {
+      refs.camera.fov = targetFov;
+      refs.camera.updateProjectionMatrix();
+      refs.camera.position.copy(goalPos);
+      refs.controls.target.copy(goalTarget);
+      refs.cameraGoal.active = false;
+      refs.controls.update();
+    } else {
+      refs.cameraGoal.pos.copy(goalPos);
+      refs.cameraGoal.target.copy(goalTarget);
+      refs.cameraGoal.fov = targetFov;
+      refs.cameraGoal.active = true;
+    }
     refs.requestRender();
   }, [cameraView, config.walls.front.length, config.walls.right.length, config.floorType, foundationOnly]);
 
@@ -1021,10 +1089,10 @@ export function HouseViewport3D({
       terrainGeo.rotateX(-Math.PI / 2);
       const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
       const colors = new Float32Array(posAttr.count * 3);
-      const cDeepFern = new THREE.Color('#5A8242');
-      const cSunMeadow = new THREE.Color('#92B95B');
-      const cRidgeCanopy = new THREE.Color('#476F48');
-      const cRedEarth = new THREE.Color('#A6967E');
+      const cDeepFern = new THREE.Color('#5A8C33');
+      const cSunMeadow = new THREE.Color('#8EBE4A');
+      const cRidgeCanopy = new THREE.Color('#47783C');
+      const cRedEarth = new THREE.Color('#AFA189');
       const tmpC = new THREE.Color();
 
       for (let i = 0; i < posAttr.count; i++) {
@@ -1117,8 +1185,8 @@ export function HouseViewport3D({
       };
 
       // Rolling Blue Mountain & St. Andrew Coastal Ranges rising across Kingston Harbour (-Z)
-      terrainGroup.add(buildBlueMountainRange(-142, 340, 26, 2.2, 0x5c7d88, 0x7e9fae));
-      terrainGroup.add(buildBlueMountainRange(-182, 400, 38, 4.9, 0x7694a9, 0x9eb8cb));
+      terrainGroup.add(buildBlueMountainRange(-138, 350, 34, 2.2, 0x7694a8, 0x9ab4c6));
+      terrainGroup.add(buildBlueMountainRange(-178, 410, 48, 4.9, 0x8ea9bc, 0xb8cddc));
 
       // Shimmering Turquoise-Blue Kingston Harbour & Caribbean Sea directly behind the Jack's Hill ridge (-Z)
       const seaGeo = new THREE.PlaneGeometry(420, 140);
@@ -1203,22 +1271,22 @@ export function HouseViewport3D({
         [widthM / 2 + 6.4, depthM / 2 + 1.6, 0.88, 1.1],
         [leftClearX - 4.2, -depthM / 2 - 8.2, 1.24, 0.9],
         [widthM / 2 + 9.2, -depthM / 2 - 8.2, 1.15, 3.3],
-        [-3.6, -depthM / 2 - 8.8, 1.12, 5.2],
-        [4.8, -depthM / 2 - 9.4, 1.2, 2.1],
-        [0.4, -depthM / 2 - 12.6, 1.32, 0.3],
+        [-3.6, -depthM / 2 - 26.8, 1.12, 5.2],
+        [4.8, -depthM / 2 - 25.4, 1.2, 2.1],
+        [0.4, -depthM / 2 - 27.6, 1.32, 0.3],
         [leftClearX - 6.8, -depthM / 2 - 4.6, 1.3, 1.2],
         [widthM / 2 + 12.6, -depthM / 2 - 4.8, 1.26, 3.9],
         [leftClearX - 5.2, depthM / 2 + 5.2, 1.05, 2.6],
         [widthM / 2 + 11.8, depthM / 2 + 4.2, 1.08, 4.8],
-        [-14.5, -depthM / 2 - 13.5, 1.36, 1.7],
+        [-14.5, -depthM / 2 - 22.5, 1.36, 1.7],
         [15.2, -depthM / 2 - 14.2, 1.34, 3.5],
-        [-8.4, -depthM / 2 - 15.8, 1.28, 5.7],
+        [-8.4, -depthM / 2 - 24.8, 1.28, 5.7],
         [9.6, -depthM / 2 - 16.4, 1.31, 0.8],
         [leftClearX - 9.5, -depthM / 2 - 8.0, 1.4, 2.2],
         [19.2, -depthM / 2 - 7.4, 1.38, 4.4],
         [leftClearX - 6.2, 4.2, 1.18, 0.6],
         [17.0, 3.6, 1.16, 3.1],
-        [-11.8, -depthM / 2 - 6.4, 0.94, 4.6],
+        [-11.8, -depthM / 2 - 23.4, 0.94, 4.6],
       ];
 
       // Tapered curving palm trunk via Lathe/Tube along natural coastal breeze curve
@@ -1330,9 +1398,10 @@ export function HouseViewport3D({
         const dist = 12.8 + (i % 14) * 2.7 + Math.floor(i / 14) * 3.2;
         const cx = Math.cos(ang) * dist * 1.32;
         const cz = Math.sin(ang) * dist * 0.94 - 5.0;
-        // Keep the single-story house, 15-ft lush lawn, detached garage, and Kingston vista unobstructed
+        // Keep the single-story house, 15-ft lush lawn, detached garage, and Kingston + Rear vista unobstructed
         if (cx > leftClearX - 1.5 && cx < widthM / 2 + 4.5 && Math.abs(cz - 1.0) < depthM / 2 + 7.5) continue;
         if (cz > depthM * 0.35 && cx > leftClearX - 4.0 && cx < widthM * 0.9) continue;
+        if (cz < -depthM * 0.35 && cx > leftClearX - 8.5 && cx < widthM * 0.9 && cz > -depthM / 2 - 26) continue;
         const sc = 0.85 + ((i * 7) % 9) * 0.16;
         canopySpots.push([cx, cz, sc, ang]);
       }
@@ -1412,8 +1481,8 @@ export function HouseViewport3D({
         [padW / 2 + 2.8, -padD / 2 - 1.4, 1.02],
         [padW / 2 + 4.2, -padD / 2 + 2.8, 0.9],
         [padW / 2 + 3.4, padD / 2 + 0.8, 0.84],
-        [-padW / 2 - 1.4, -padD / 2 - 4.2, 1.1],
-        [padW / 2 + 1.8, -padD / 2 - 3.8, 1.08],
+        [garageLeftClearX - 3.2, -padD / 2 - 6.2, 1.1],
+        [padW / 2 + 5.8, -padD / 2 - 5.2, 1.08],
       ];
       const bladesPerGrove = 7;
       const bananaInst = new THREE.InstancedMesh(
@@ -1658,7 +1727,44 @@ export function HouseViewport3D({
         recv,
       );
       refs.disposeGarageMaterials = garageResult.disposeMaterials;
+      refs.setGarageLightingMode = garageResult.setLightingMode;
+      garageResult.setLightingMode(sunPresetRef.current);
       foundationGroup.add(garageResult.group);
+
+      // Architectural bronze path bollards flanking the 15-ft stepping-stone walk & front entry
+      const gLayout = getDetachedGarageLayout(widthM, depthM);
+      const bollardCoords: [number, number][] = [
+        [gLayout.steppingStoneXs[0] - 0.15, gLayout.steppingStoneZ + 0.62],
+        [gLayout.steppingStoneXs[2], gLayout.steppingStoneZ + 0.62],
+        [gLayout.steppingStoneXs[4] + 0.15, gLayout.steppingStoneZ + 0.62],
+        [-widthM * 0.32, depthM / 2 + 1.48],
+        [0, depthM / 2 + 1.48],
+        [widthM * 0.32, depthM / 2 + 1.48],
+      ];
+      for (const [bx, bz] of bollardCoords) {
+        const post = new THREE.Mesh(
+          new THREE.BoxGeometry(0.085, 0.56, 0.085),
+          materials.anodized,
+        );
+        post.position.set(bx, 0.28, bz);
+        post.castShadow = cast;
+        post.receiveShadow = recv;
+        foundationGroup.add(post);
+
+        const diffuser = new THREE.Mesh(
+          new THREE.BoxGeometry(0.072, 0.11, 0.072),
+          materials.pendantLamp,
+        );
+        diffuser.position.set(bx, 0.48, bz);
+        foundationGroup.add(diffuser);
+
+        const cap = new THREE.Mesh(
+          new THREE.BoxGeometry(0.1, 0.032, 0.1),
+          materials.anodized,
+        );
+        cap.position.set(bx, 0.565, bz);
+        foundationGroup.add(cap);
+      }
     } else if (foundationOnly && !isSingleLine && baysX >= 4) {
       // Site & Foundation Pad uses exact getDetachedGarageLayout() matching Live 3D garage 1:1
       const gLayout = getDetachedGarageLayout(widthM, depthM);

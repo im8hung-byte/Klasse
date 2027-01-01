@@ -4,6 +4,8 @@ import {
   ChevronRight,
   Columns2,
   Compass,
+  Eye,
+  EyeOff,
   Layers,
   Maximize2,
   Pause,
@@ -125,9 +127,9 @@ const BAY_LABELS: Record<WallBayType, string> = {
 
 const SUN_GRADE_FILTER: Record<SunPresetId, string> = {
   morning: 'none',
-  midday: 'brightness(1.04) contrast(1.03)',
-  golden: 'brightness(0.99) contrast(1.04) saturate(1.08) sepia(0.08)',
-  dusk: 'brightness(0.76) contrast(1.12) saturate(0.92)',
+  midday: 'brightness(1.03) contrast(1.02)',
+  golden: 'brightness(1.01) contrast(1.03) saturate(1.05)',
+  dusk: 'brightness(0.78) contrast(1.1) saturate(0.94)',
 };
 
 const MULTI_SIDE_ORBIT: readonly { side: WallSide; label: string; compass: string; angleDeg: number }[] = [
@@ -197,6 +199,7 @@ export function RealityViewport360({
   const [lockedSlots, setLockedSlots] = useState<Record<string, number>>({});
   const [containerSize, setContainerSize] = useState<{ w: number; h: number }>({ w: 920, h: 580 });
   const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
+  const [hudHidden, setHudHidden] = useState<boolean>(false);
 
   const swapSeqRef = useRef<number>(0);
   const dragRef = useRef<{
@@ -657,6 +660,9 @@ export function RealityViewport360({
     } else if (e.key === '-' || e.key === '_') {
       e.preventDefault();
       applyZoom(zoom - 0.35);
+    } else if (e.key === 'h' || e.key === 'H') {
+      e.preventDefault();
+      setHudHidden((v) => !v);
     }
   };
 
@@ -881,7 +887,9 @@ export function RealityViewport360({
   const embedded3DCameraView: CameraViewMode = useMemo(() => {
     if (useExplicitCameraView && cameraView) return cameraView;
     if (config.presetId === 'one-piece') return 'perspective';
-    if (viewMode === 'aerial') return 'top';
+    if (viewMode === 'aerial' || (isBaseFullOrbit && currentStation.id === 'aerial-270')) {
+      return 'aerial-nw';
+    }
     switch (activeSide) {
       case 'right':
         return 'right-elev';
@@ -891,9 +899,9 @@ export function RealityViewport360({
         return 'left-elev';
       case 'front':
       default:
-        return 'front-elev';
+        return 'hero';
     }
-  }, [useExplicitCameraView, cameraView, config.presetId, viewMode, activeSide]);
+  }, [useExplicitCameraView, cameraView, config.presetId, viewMode, activeSide, isBaseFullOrbit, currentStation.id]);
 
   const lowerDims = getInvariantCassetteDims('lower', config.specSystem);
   const upperDims = getInvariantCassetteDims('upper', config.specSystem);
@@ -1770,407 +1778,446 @@ export function RealityViewport360({
       </div>
       )}
 
-      {/* Measured Edge Contrast Scrims (Keep Daylight Clean, Protect HUD Contrast) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-16 sm:h-24 z-10 bg-gradient-to-b from-black/52 via-black/18 to-transparent"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-20 z-10 bg-gradient-to-t from-black/58 via-black/18 to-transparent"
-      />
+      {/* Measured Edge Contrast Scrims (Feather-light so photograph stays indexical to Overview Hero) */}
+      {!hudHidden && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-16 sm:h-18 z-10 bg-gradient-to-b from-black/26 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 z-10 bg-gradient-to-t from-black/38 via-black/10 to-transparent"
+          />
+        </>
+      )}
 
-      {/* Top HUD Bar: Compact Scrollable Mobile / Two-Tier Google Carbon Desktop */}
-      <div className="absolute top-2 inset-x-2 sm:top-3.5 sm:inset-x-4 z-20 flex flex-col gap-1.5 sm:gap-2 pointer-events-none">
-        {/* Row 1: Compact Compass Capsule + Right Utility Controls */}
-        <div className="flex flex-nowrap sm:flex-wrap items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div className="pointer-events-auto shrink-0 inline-flex items-center gap-x-1.5 sm:gap-x-2 text-[10px] sm:text-[11px] font-mono text-[#F2F3F1] bg-[#131314]/88 backdrop-blur-md border border-white/15 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 shadow-lg">
-            <span className="inline-flex items-center gap-1.5 shrink-0">
-              <Compass className="w-3.5 h-3.5 text-[#D9A77A] shrink-0" aria-hidden="true" />
-              <span className="font-semibold">Reality 360°</span>
-            </span>
-            <span aria-hidden="true" className="text-white/35">/</span>
-            <span className="tabular-nums font-semibold shrink-0">
-              {activePreset.name} ({config.walls.front.length}×{Math.max(1, config.walls.right.length)})
-            </span>
-            <span aria-hidden="true" className="hidden sm:inline text-white/35">/</span>
-            <span className="hidden sm:inline text-[#D9A77A] truncate">
-              {isLiveSteelSpec ? 'Live 50×98"' : 'Timber 50×90"'}
-            </span>
-            {secondaryPlane && !compareCurtain && !isLive3DMode && (
-              <>
-                <span aria-hidden="true" className="hidden xl:inline text-white/35">/</span>
-                <span className="hidden xl:inline text-[#E3E5E2] shrink-0">Dual-Wall</span>
-              </>
-            )}
-            <span aria-hidden="true" className="hidden lg:inline text-white/35">/</span>
-            <span
-              data-testid="reality-engine-badge"
-              className={`hidden lg:inline font-mono text-[10px] shrink-0 ${
-                isLive3DMode ? 'text-[#5BB974]' : 'text-[#D9A77A]'
-              }`}
-            >
-              {isLive3DMode
-                ? foundationOnly
-                  ? 'Site & Foundation'
-                  : explodedFactor > 0.005
-                    ? effectiveLayers.cutaway
-                      ? `Cutaway · Exploded ${Math.round(explodedFactor * 100)}%`
-                      : `Exploded ${Math.round(explodedFactor * 100)}%`
-                    : effectiveLayers.cutaway
-                      ? 'Live 3D Cutaway'
-                      : isResizedBase
-                        ? 'Live 3D (Resized)'
-                        : viewEngineOverride === 'live3d' || forceLive3D
-                          ? 'Live 3D Reality'
-                          : 'Live 3D Side'
-                : `Concept Plate · Use Live 3D for Exact Build`}
-            </span>
-            {selectedBayLabel && (
-              <>
-                <span aria-hidden="true" className="hidden md:inline text-white/35">/</span>
-                <span className="hidden md:inline text-white/90 truncate max-w-[160px]">{selectedBayLabel}</span>
-              </>
-            )}
-          </div>
+      {/* Clean Photo Mode Restore Pill (when HUD is hidden via Eye button or H key) */}
+      {hudHidden && (
+        <button
+          type="button"
+          onClick={() => setHudHidden(false)}
+          aria-label="Show Reality 360 controls"
+          className="absolute top-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full bg-[#0E0F10]/90 border border-white/18 px-3 py-1.5 font-mono text-[11px] font-medium text-[#F2F3F1] hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
+        >
+          <Eye className="w-3.5 h-3.5 text-[#D9A77A]" aria-hidden="true" />
+          Show HUD
+        </button>
+      )}
 
-          {/* Top-Right Google Carbon Capsule Controls */}
-          <div className="pointer-events-auto shrink-0 flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5">
-            {/* Photo ↔ Live 3D Seamless Engine Switcher */}
-            {viewMode !== 'inside' && (
-              <div
-                className="flex items-center p-0.5 rounded-full bg-[#131314]/88 backdrop-blur-md border border-white/15"
-                role="group"
-                aria-label="Reality rendering mode"
-              >
-                <button
-                  type="button"
-                  data-testid="reality-mode-photo"
-                  disabled={!facadePlane || isResizedBase}
-                  onClick={() => {
-                    setHasInteracted(true);
-                    setViewEngineOverride('photo');
-                    onRequestPhotoMode?.();
-                  }}
-                  title={
-                    isResizedBase
-                      ? 'Resized footprint — Live 3D renders exact bay count'
-                      : !facadePlane
-                        ? 'Unphotographed elevation — Live 3D active'
-                        : 'Show illustrative architectural concept plate (Live 3D is exact geometry & vehicles)'
-                  }
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed ${
-                    !isLive3DMode
-                      ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
-                      : 'text-[#C4C7C5] hover:text-white'
-                  }`}
-                >
-                  Plates
-                </button>
-                <button
-                  type="button"
-                  data-testid="reality-mode-live3d"
-                  onClick={() => {
-                    setHasInteracted(true);
-                    setAutoOrbit(false);
-                    setCompareCurtain(false);
-                    setViewEngineOverride('live3d');
-                  }}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    isLive3DMode
-                      ? 'bg-[#5BB974] text-[#131314] font-semibold'
-                      : 'text-[#C4C7C5] hover:text-white'
-                  }`}
-                >
-                  Live 3D
-                </button>
-              </div>
-            )}
-
-            {facadePlane && isPhotoLocked && (
-              <>
-                <button
-                  type="button"
-                  data-testid="toggle-all-cassettes"
-                  onClick={() => {
-                    setHasInteracted(true);
-                    setCompareCurtain(false);
-                    setShowAllCassettes((v) => !v);
-                  }}
-                  aria-pressed={showAllCassettes}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap border ${
-                    showAllCassettes
-                      ? 'bg-[#F2F3F1] text-[#131314] border-[#F2F3F1] font-semibold'
-                      : 'bg-[#131314]/88 text-[#F2F3F1] border-white/15 hover:bg-[#282A2C]'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">All Cassettes</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="toggle-compare-curtain"
-                  onClick={() => {
-                    setHasInteracted(true);
-                    setCompareCurtain((v) => {
-                      const next = !v;
-                      if (next) {
-                        setShowAllCassettes(false);
-                        setComparePct(stageCenterPct);
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-pressed={compareCurtain}
-                  aria-label="Compare live cassettes against photograph"
-                  title="Wipe divider between Live 50-inch Cassettes and Kingston Photograph"
-                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap border ${
-                    compareCurtain
-                      ? 'bg-[#D9A77A] text-[#131314] border-[#D9A77A] font-semibold'
-                      : 'bg-[#131314]/88 text-[#F2F3F1] border-white/15 hover:bg-[#282A2C]'
-                  }`}
-                >
-                  <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Compare</span>
-                </button>
-              </>
-            )}
-
-            {viewMode === 'orbit' && (isBaseFullOrbit || isMultiSidePreset) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setHasInteracted(true);
-                  setAutoOrbit((v) => !v);
-                }}
-                aria-pressed={autoOrbit}
-                aria-label={autoOrbit ? 'Pause 360 degree orbit' : 'Auto-orbit 360 degrees'}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap border ${
-                  autoOrbit
-                    ? 'bg-[#F2F3F1] text-[#131314] border-[#F2F3F1] font-semibold'
-                    : 'bg-[#131314]/88 text-[#F2F3F1] border-white/15 hover:bg-[#282A2C]'
-                }`}
-              >
-                {autoOrbit ? (
-                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                <span className="hidden md:inline">{autoOrbit ? 'Orbiting' : '360°'}</span>
-              </button>
-            )}
-
-            <div className="hidden sm:flex items-center rounded-full bg-[#131314]/88 border border-white/15 overflow-hidden px-0.5">
-              <button
-                type="button"
-                onClick={() => applyZoom(zoom - 0.35)}
-                disabled={zoom <= 1}
-                aria-label="Zoom out"
-                className="p-1.5 rounded-full text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-              >
-                <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <span className="px-1.5 font-mono text-[11px] text-[#F2F3F1] tabular-nums">
-                {zoom.toFixed(1)}×
-              </span>
-              <button
-                type="button"
-                onClick={() => applyZoom(zoom + 0.35)}
-                disabled={zoom >= 2.4}
-                aria-label="Zoom in"
-                className="p-1.5 rounded-full text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-              >
-                <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => applyZoom(zoom > 1.1 ? 1 : 1.65)}
-                aria-label="Toggle close-up detail zoom"
-                className="hidden sm:inline-flex p-1.5 rounded-full text-white/90 hover:bg-white/10 cursor-pointer"
-              >
-                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              {(zoom > 1.02 || viewMode !== 'orbit' || stationIndex !== 0 || presetSideIndex !== 0) && (
-                <button
-                  type="button"
-                  onClick={handleResetView}
-                  aria-label="Reset camera view"
-                  className="p-1.5 rounded-full text-white/90 hover:bg-white/10 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
+      {/* Sleek Single-Row Tesla Top Bar: Minimal Identity Pill + Engine Switcher + Zoom + Clean Mode */}
+      {!hudHidden && (
+      <div className="absolute top-2.5 inset-x-2.5 sm:top-3.5 sm:inset-x-4 z-20 flex flex-nowrap items-center justify-between gap-2 pointer-events-none overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="pointer-events-auto shrink-0 inline-flex items-center gap-x-2 text-[10px] sm:text-[11px] font-mono text-[#F2F3F1] bg-[#0E0F10]/88 border border-white/14 rounded-full px-3 sm:px-3.5 py-1.5 shadow-lg">
+          <span className="inline-flex items-center gap-1.5 shrink-0">
+            <Compass className="w-3.5 h-3.5 text-[#D9A77A] shrink-0" aria-hidden="true" />
+            <span className="font-semibold tracking-tight">Reality 360°</span>
+          </span>
+          <span aria-hidden="true" className="text-white/30">·</span>
+          <span className="tabular-nums font-medium shrink-0">
+            {activePreset.name} {config.walls.front.length}×{Math.max(1, config.walls.right.length)}
+          </span>
+          <span aria-hidden="true" className="hidden 2xl:inline text-white/30">·</span>
+          <span
+            data-testid="reality-engine-badge"
+            className={`hidden 2xl:inline font-mono text-[10px] font-medium shrink-0 ${
+              isLive3DMode ? 'text-[#5BB974]' : 'text-[#D9A77A]'
+            }`}
+          >
+            {isLive3DMode
+              ? foundationOnly
+                ? 'Site & Foundation'
+                : explodedFactor > 0.005
+                  ? effectiveLayers.cutaway
+                    ? `Cutaway · ${Math.round(explodedFactor * 100)}%`
+                    : `${Math.round(explodedFactor * 100)}%`
+                  : effectiveLayers.cutaway
+                    ? 'Live 3D Cutaway'
+                    : isResizedBase
+                      ? 'Live 3D (Resized)'
+                      : 'Live 3D Reality'
+              : 'Photoreal Plate'}
+          </span>
+          {selectedBayLabel && (
+            <>
+              <span aria-hidden="true" className="hidden xl:inline text-white/30">·</span>
+              <span className="hidden xl:inline text-white/85 truncate max-w-[140px]">{selectedBayLabel}</span>
+            </>
+          )}
         </div>
 
-        {/* Row 2: Full-Width Camera Stations & Inside / Blue Hour Switcher (Single-Row Scroll on Mobile) */}
-        <div className="pointer-events-auto flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {isBaseFullOrbit ? (
+        {/* Top-Right Compact Obsidian Controls */}
+        <div className="pointer-events-auto shrink-0 flex items-center gap-1.5">
+          {viewMode !== 'inside' && (
             <div
-              className="flex items-center p-0.5 rounded-full bg-[#131314]/88 backdrop-blur-md border border-white/15"
-              role="tablist"
-              aria-label="360 degree orbital camera stops"
+              className="flex items-center p-0.5 rounded-full bg-[#0E0F10]/88 border border-white/14 shadow-lg"
+              role="group"
+              aria-label="Reality rendering mode"
             >
-              {REALITY_ORBIT_FRAMES.map((station, idx) => {
-                const active = viewMode === 'orbit' && stationIndex === idx;
-                return (
-                  <button
-                    key={station.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setAutoOrbit(false);
-                      setHasInteracted(true);
-                      setZoom(1);
-                      setPan({ x: 0, y: 0 });
-                      setHoveredSlot(null);
-                      setViewEngineOverride('auto');
-                      setStationIndex(idx);
-                      onChangeViewMode('orbit');
-                      if (onChangeCameraView) {
-                        const stationCamMap: Record<string, CameraViewMode> = {
-                          'hero-0': 'perspective',
-                          'front-90': 'front-elev',
-                          'rear-180': 'rear-elev',
-                          'aerial-270': 'iso',
-                        };
-                        onChangeCameraView(stationCamMap[station.id] ?? 'perspective');
-                      }
-                    }}
-                    className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
-                        : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    {station.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-          ) : isMultiSidePreset ? (
-            <div
-              className="flex items-center p-0.5 rounded-full bg-[#131314]/88 backdrop-blur-md border border-white/15"
-              role="tablist"
-              aria-label="Preset 360 degree elevation sides"
-            >
-              {MULTI_SIDE_ORBIT.map((sideItem, idx) => {
-                const active = viewMode === 'orbit' && presetSideIndex === idx;
-                const isSidePhotographed =
-                  !isResizedBase && presetCapability.photographedSides.includes(sideItem.side);
-                return (
-                  <button
-                    key={sideItem.side}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setAutoOrbit(false);
-                      setHasInteracted(true);
-                      setZoom(1);
-                      setPan({ x: 0, y: 0 });
-                      setHoveredSlot(null);
-                      setViewEngineOverride('auto');
-                      setPresetSideIndex(idx);
-                      onChangeViewMode('orbit');
-                      if (onChangeCameraView) {
-                        const map: Record<WallSide, CameraViewMode> = {
-                          front: 'front-elev',
-                          right: 'right-elev',
-                          rear: 'rear-elev',
-                          left: 'left-elev',
-                        };
-                        onChangeCameraView(map[sideItem.side]);
-                      }
-                    }}
-                    title={isSidePhotographed ? 'Calibrated photo + Live 3D available' : 'Seamless Live 3D elevation'}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
-                        : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        isSidePhotographed ? 'bg-[#D9A77A]' : 'bg-[#5BB974]'
-                      }`}
-                    />
-                    {sideItem.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex items-center p-0.5 rounded-full bg-[#131314]/88 backdrop-blur-md border border-white/15">
               <button
                 type="button"
+                data-testid="reality-mode-photo"
+                disabled={!facadePlane || isResizedBase}
                 onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                  onChangeViewMode('orbit');
+                  setHasInteracted(true);
+                  setViewEngineOverride('photo');
+                  onRequestPhotoMode?.();
                 }}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  viewMode === 'orbit'
-                    ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
-                    : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
+                title={
+                  isResizedBase
+                    ? 'Resized footprint — Live 3D renders exact bay count'
+                    : !facadePlane
+                      ? 'Unphotographed elevation — Live 3D active'
+                      : 'Switch to photorealistic architectural plate'
+                }
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed ${
+                  !isLive3DMode
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
+                    : 'text-[#C4C7C5] hover:text-white'
                 }`}
               >
-                {activePreset.id === 'front' ? '5-Bay Elevation' : `${activePreset.name} Front`}
+                Plates
+              </button>
+              <button
+                type="button"
+                data-testid="reality-mode-live3d"
+                onClick={() => {
+                  setHasInteracted(true);
+                  setAutoOrbit(false);
+                  setCompareCurtain(false);
+                  setViewEngineOverride('live3d');
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  isLive3DMode
+                    ? 'bg-[#5BB974] text-[#0E0F10] font-semibold'
+                    : 'text-[#C4C7C5] hover:text-white'
+                }`}
+              >
+                Live 3D
               </button>
             </div>
           )}
 
-          <div className="flex items-center p-0.5 rounded-full bg-[#131314]/88 backdrop-blur-md border border-white/15">
-            {(
-              [
-                ['inside', 'Inside'],
-                ['dusk', 'Blue Hour'],
-              ] as readonly [RealityViewMode, string][]
-            ).map(([modeId, label]) => {
-              const active = viewMode === modeId;
-              return (
-                <button
-                  key={modeId}
-                  type="button"
-                  onClick={() => {
-                    setAutoOrbit(false);
-                    setHasInteracted(true);
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                    setHoveredSlot(null);
-                    onChangeViewMode(modeId);
-                    if (modeId === 'dusk') {
-                      onSyncSunPreset?.('dusk');
-                    } else if (sunPreset === 'dusk') {
-                      onSyncSunPreset?.('morning');
+          {facadePlane && isPhotoLocked && (
+            <>
+              <button
+                type="button"
+                data-testid="toggle-all-cassettes"
+                onClick={() => {
+                  setHasInteracted(true);
+                  setCompareCurtain(false);
+                  setShowAllCassettes((v) => !v);
+                }}
+                aria-pressed={showAllCassettes}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border shadow-lg ${
+                  showAllCassettes
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] border-[#F2F3F1] font-semibold'
+                    : 'bg-[#0E0F10]/88 text-[#F2F3F1] border-white/14 hover:bg-[#1E2022]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Cassettes</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="toggle-compare-curtain"
+                onClick={() => {
+                  setHasInteracted(true);
+                  setCompareCurtain((v) => {
+                    const next = !v;
+                    if (next) {
+                      setShowAllCassettes(false);
+                      setComparePct(stageCenterPct);
                     }
-                  }}
-                  className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
-                      : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
+                    return next;
+                  });
+                }}
+                aria-pressed={compareCurtain}
+                aria-label="Compare live cassettes against photograph"
+                title="Wipe divider between Live 50-inch Cassettes and Photograph"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border shadow-lg ${
+                  compareCurtain
+                    ? 'bg-[#D9A77A] text-[#0E0F10] border-[#D9A77A] font-semibold'
+                    : 'bg-[#0E0F10]/88 text-[#F2F3F1] border-white/14 hover:bg-[#1E2022]'
+                }`}
+              >
+                <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Compare</span>
+              </button>
+            </>
+          )}
+
+          {viewMode === 'orbit' && !isLive3DMode && (isBaseFullOrbit || isMultiSidePreset) && (
+            <button
+              type="button"
+              onClick={() => {
+                setHasInteracted(true);
+                setAutoOrbit((v) => !v);
+              }}
+              aria-pressed={autoOrbit}
+              aria-label={autoOrbit ? 'Pause 360 degree orbit' : 'Auto-orbit 360 degrees'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border shadow-lg ${
+                autoOrbit
+                  ? 'bg-[#F2F3F1] text-[#0E0F10] border-[#F2F3F1] font-semibold'
+                  : 'bg-[#0E0F10]/88 text-[#F2F3F1] border-white/14 hover:bg-[#1E2022]'
+              }`}
+            >
+              {autoOrbit ? (
+                <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span className="hidden md:inline">{autoOrbit ? 'Orbiting' : '360°'}</span>
+            </button>
+          )}
+
+          <div className="hidden sm:flex items-center rounded-full bg-[#0E0F10]/88 border border-white/14 overflow-hidden px-0.5 shadow-lg">
+            <button
+              type="button"
+              onClick={() => applyZoom(zoom - 0.35)}
+              disabled={zoom <= 1}
+              aria-label="Zoom out"
+              className="p-1.5 rounded-full text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+            >
+              <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <span className="px-1 font-mono text-[10px] text-[#F2F3F1] tabular-nums">
+              {zoom.toFixed(1)}×
+            </span>
+            <button
+              type="button"
+              onClick={() => applyZoom(zoom + 0.35)}
+              disabled={zoom >= 2.4}
+              aria-label="Zoom in"
+              className="p-1.5 rounded-full text-white/90 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+            >
+              <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => applyZoom(zoom > 1.1 ? 1 : 1.65)}
+              aria-label="Toggle close-up detail zoom"
+              className="p-1.5 rounded-full text-white/90 hover:bg-white/10 cursor-pointer"
+            >
+              <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            {(zoom > 1.02 || viewMode !== 'orbit' || stationIndex !== 0 || presetSideIndex !== 0) && (
+              <button
+                type="button"
+                onClick={handleResetView}
+                aria-label="Reset camera view"
+                className="p-1.5 rounded-full text-white/90 hover:bg-white/10 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setHudHidden(true)}
+            title="Hide HUD for unobstructed view (H)"
+            aria-label="Hide Reality 360 controls"
+            className="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#0E0F10]/88 border border-white/14 text-[#C4C7C5] hover:text-white hover:bg-[#1E2022] transition-colors cursor-pointer shadow-lg"
+          >
+            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       </div>
+      )}
 
-      {/* Left & Right Quick Orbit Arrows — Floating Carbon Capsules */}
-      {viewMode === 'orbit' && !requiresLive3DLayer && (isBaseFullOrbit || isMultiSidePreset) && (
+      {/* Unified Floating Bottom Camera Command Dock (Tesla Reality View Style) */}
+      {!hudHidden && viewMode !== 'inside' && isLive3DMode && (
+      <div className="pointer-events-auto absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex flex-nowrap items-center gap-1 rounded-full bg-[#0E0F10]/90 border border-white/14 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)] max-w-[95%] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {isBaseFullOrbit ? (
+          REALITY_ORBIT_FRAMES.map((station, idx) => {
+            const active = viewMode === 'orbit' && stationIndex === idx;
+            return (
+              <button
+                key={station.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setAutoOrbit(false);
+                  setHasInteracted(true);
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                  setHoveredSlot(null);
+                  setStationIndex(idx);
+                  onChangeViewMode('orbit');
+                  if (onChangeCameraView) {
+                    const stationCamMap: Record<string, CameraViewMode> = {
+                      'hero-0': 'hero',
+                      'front-90': 'front-elev',
+                      'rear-180': 'rear-elev',
+                      'aerial-270': 'aerial-nw',
+                    };
+                    onChangeCameraView(stationCamMap[station.id] ?? 'hero');
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
+                    : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {station.shortLabel}
+              </button>
+            );
+          })
+        ) : isMultiSidePreset ? (
+          MULTI_SIDE_ORBIT.map((sideItem, idx) => {
+            const active = viewMode === 'orbit' && presetSideIndex === idx;
+            return (
+              <button
+                key={sideItem.side}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setAutoOrbit(false);
+                  setHasInteracted(true);
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                  setHoveredSlot(null);
+                  setPresetSideIndex(idx);
+                  onChangeViewMode('orbit');
+                  if (onChangeCameraView) {
+                    const map: Record<WallSide, CameraViewMode> = {
+                      front: 'front-elev',
+                      right: 'right-elev',
+                      rear: 'rear-elev',
+                      left: 'left-elev',
+                    };
+                    onChangeCameraView(map[sideItem.side]);
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
+                    : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {sideItem.label}
+              </button>
+            );
+          })
+        ) : (
+          <button
+            type="button"
+            onClick={() => onChangeCameraView?.('hero')}
+            className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[#F2F3F1] text-[#0E0F10] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {activePreset.name} Front
+          </button>
+        )}
+
+        <span aria-hidden="true" className="h-4 w-px bg-white/18 mx-0.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={() => {
+            setAutoOrbit(false);
+            setHasInteracted(true);
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+            onChangeViewMode('orbit');
+            onChangeCameraView?.('inside');
+          }}
+          className="px-3 py-1.5 rounded-full text-[11px] font-medium text-[#C4C7C5] hover:text-white hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          Inside
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setAutoOrbit(false);
+            setHasInteracted(true);
+            onSyncSunPreset?.(sunPreset === 'dusk' ? 'golden' : 'dusk');
+          }}
+          className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            sunPreset === 'dusk'
+              ? 'bg-[#D9A77A] text-[#0E0F10] font-semibold'
+              : 'text-[#C4C7C5] hover:text-white hover:bg-white/10'
+          }`}
+        >
+          Blue Hour
+        </button>
+      </div>
+      )}
+
+      {/* Compact Plates Mode Orbit Switcher (positioned cleanly above Genie dock on left) */}
+      {!hudHidden && viewMode !== 'inside' && !isLive3DMode && (
+      <div className="pointer-events-auto absolute bottom-[76px] left-4 z-20 hidden sm:flex items-center gap-1 rounded-full bg-[#0E0F10]/90 border border-white/14 p-0.5 shadow-lg">
+        {(isBaseFullOrbit ? REALITY_ORBIT_FRAMES : []).map((station, idx) => {
+          const active = viewMode === 'orbit' && stationIndex === idx;
+          return (
+            <button
+              key={station.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setAutoOrbit(false);
+                setHasInteracted(true);
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+                setHoveredSlot(null);
+                setViewEngineOverride('auto');
+                setStationIndex(idx);
+                onChangeViewMode('orbit');
+                if (onChangeCameraView) {
+                  const stationCamMap: Record<string, CameraViewMode> = {
+                    'hero-0': 'hero',
+                    'front-90': 'front-elev',
+                    'rear-180': 'rear-elev',
+                    'aerial-270': 'aerial-nw',
+                  };
+                  onChangeCameraView(stationCamMap[station.id] ?? 'hero');
+                }
+              }}
+              className={`px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
+                  : 'text-[#C4C7C5] hover:text-white'
+              }`}
+            >
+              {station.shortLabel}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => {
+            setAutoOrbit(false);
+            setHasInteracted(true);
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+            onChangeViewMode(viewMode === 'dusk' ? 'orbit' : 'dusk');
+            onSyncSunPreset?.(viewMode === 'dusk' ? 'golden' : 'dusk');
+          }}
+          className={`px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            viewMode === 'dusk'
+              ? 'bg-[#D9A77A] text-[#0E0F10] font-semibold'
+              : 'text-[#C4C7C5] hover:text-white'
+          }`}
+        >
+          Blue Hour
+        </button>
+      </div>
+      )}
+
+      {/* Left & Right Quick Orbit Arrows — Only in Plates mode */}
+      {!hudHidden && viewMode === 'orbit' && !isLive3DMode && (isBaseFullOrbit || isMultiSidePreset) && (
         <>
           <button
             type="button"
             onClick={() => stepStation(-1)}
             aria-label="Orbit counterclockwise to previous angle"
-            className="absolute left-4 bottom-4 z-20 w-10 h-10 rounded-full bg-[#131314]/88 hover:bg-[#F2F3F1] text-[#F2F3F1] hover:text-[#131314] border border-white/15 flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-[#0E0F10]/85 hover:bg-[#F2F3F1] text-[#F2F3F1] hover:text-[#0E0F10] border border-white/14 flex items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronLeft className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -2178,7 +2225,7 @@ export function RealityViewport360({
             type="button"
             onClick={() => stepStation(1)}
             aria-label="Orbit clockwise to next angle"
-            className="absolute right-4 bottom-4 z-20 w-10 h-10 rounded-full bg-[#131314]/88 hover:bg-[#F2F3F1] text-[#F2F3F1] hover:text-[#131314] border border-white/15 flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-[#0E0F10]/85 hover:bg-[#F2F3F1] text-[#F2F3F1] hover:text-[#0E0F10] border border-white/14 flex items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronRight className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -2222,13 +2269,13 @@ export function RealityViewport360({
         >
           <div className="w-[2px] h-full bg-[#D9A77A] shadow-[0_0_12px_rgba(217,167,122,0.65)]" />
           <div className="absolute top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-            <span className="pointer-events-none px-2.5 py-0.5 rounded-full bg-[#131314]/92 border border-white/15 font-mono text-[9px] text-[#D9A77A] tracking-wider uppercase -translate-x-2">
+            <span className="pointer-events-none px-2.5 py-0.5 rounded-full bg-[#0E0F10]/92 border border-white/14 font-mono text-[9px] text-[#D9A77A] tracking-wider uppercase -translate-x-2">
               Cassettes
             </span>
-            <div className="w-9 h-9 rounded-full bg-[#131314] text-[#F2F3F1] border-2 border-[#D9A77A] flex items-center justify-center font-mono text-[11px] font-bold group-hover:scale-110 transition-transform shadow-lg">
+            <div className="w-9 h-9 rounded-full bg-[#0E0F10] text-[#F2F3F1] border-2 border-[#D9A77A] flex items-center justify-center font-mono text-[11px] font-bold group-hover:scale-110 transition-transform shadow-lg">
               ⇄
             </div>
-            <span className="pointer-events-none px-2.5 py-0.5 rounded-full bg-[#131314]/92 border border-white/15 font-mono text-[9px] text-[#F2F3F1] tracking-wider uppercase translate-x-2">
+            <span className="pointer-events-none px-2.5 py-0.5 rounded-full bg-[#0E0F10]/92 border border-white/14 font-mono text-[9px] text-[#F2F3F1] tracking-wider uppercase translate-x-2">
               Photo
             </span>
           </div>
@@ -2236,8 +2283,8 @@ export function RealityViewport360({
       )}
 
       {/* Inside View Interactive Action Bar OR Dock Sub-Variant Picker OR Hover Readout */}
-      {viewMode === 'inside' ? (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 rounded-full bg-[#131314]/90 backdrop-blur-md border border-white/15 px-4 py-2 shadow-xl">
+      {!hudHidden && viewMode === 'inside' ? (
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 rounded-full bg-[#0E0F10]/90 border border-white/14 px-4 py-2 shadow-xl">
           <span className="font-mono text-[11px] text-[#F2F3F1] whitespace-nowrap">
             Interior Panorama · Exposed 2×6 Rafters &amp; Level 50×26&quot; Clerestories
           </span>
@@ -2245,14 +2292,14 @@ export function RealityViewport360({
             <button
               type="button"
               onClick={onSwitchToCadInside}
-              className="px-3 py-1 rounded-full bg-[#D9A77A] hover:bg-[#E4BA94] text-[#131314] font-mono text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+              className="px-3 py-1 rounded-full bg-[#D9A77A] hover:bg-[#E4BA94] text-[#0E0F10] font-mono text-[10px] font-semibold cursor-pointer whitespace-nowrap"
             >
               Walk Inside 3D →
             </button>
           )}
         </div>
-      ) : equippedDock && (equippedDock.slotKind === 'upper' || equippedDock.slotKind === 'roof' || equippedDock.slotKind === 'floor') ? (
-        <div className="absolute bottom-[82px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-full bg-[#131314]/92 backdrop-blur-md border border-white/15 px-3 py-1 shadow-lg">
+      ) : !hudHidden && equippedDock && !isLive3DMode && (equippedDock.slotKind === 'upper' || equippedDock.slotKind === 'roof' || equippedDock.slotKind === 'floor') ? (
+        <div className="absolute bottom-[82px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-full bg-[#0E0F10]/92 border border-white/14 px-3 py-1 shadow-lg">
           <span className="font-mono text-[10px] text-[#C4C7C5] pr-1.5 whitespace-nowrap">
             {equippedDock.slotKind === 'upper'
               ? 'Upper Infill:'
@@ -2268,7 +2315,7 @@ export function RealityViewport360({
                 onClick={() => setDockUpperVariant(v)}
                 className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
                   dockUpperVariant === v
-                    ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
                     : 'text-[#C4C7C5] hover:bg-white/10'
                 }`}
               >
@@ -2283,7 +2330,7 @@ export function RealityViewport360({
                 onClick={() => setDockRoofVariant(v)}
                 className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
                   dockRoofVariant === v
-                    ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
                     : 'text-[#C4C7C5] hover:bg-white/10'
                 }`}
               >
@@ -2298,7 +2345,7 @@ export function RealityViewport360({
                 onClick={() => setDockFloorVariant(v)}
                 className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
                   dockFloorVariant === v
-                    ? 'bg-[#F2F3F1] text-[#131314] font-semibold'
+                    ? 'bg-[#F2F3F1] text-[#0E0F10] font-semibold'
                     : 'text-[#C4C7C5] hover:bg-white/10'
                 }`}
               >
@@ -2306,9 +2353,9 @@ export function RealityViewport360({
               </button>
             ))}
         </div>
-      ) : (!isLive3DMode && (hoveredSlot || equippedDock)) ? (
+      ) : (!hudHidden && !isLive3DMode && (hoveredSlot || equippedDock)) ? (
         <div className="hidden sm:block pointer-events-none absolute bottom-[74px] left-1/2 -translate-x-1/2 z-20 max-w-[92%]">
-          <p className="font-mono text-[10px] sm:text-[11px] text-[#F2F3F1] bg-[#131314]/88 backdrop-blur-md border border-white/15 rounded-full px-3.5 py-1 text-center whitespace-nowrap shadow-md">
+          <p className="font-mono text-[10px] sm:text-[11px] text-[#F2F3F1] bg-[#0E0F10]/88 border border-white/14 rounded-full px-3.5 py-1 text-center whitespace-nowrap shadow-md">
             {hoveredSlot
               ? `${hoveredSlot.title} · Locked ${hoveredSlot.dims} · 0.502" dado · M12 edge-bolt · Click to Genie-swap`
               : `Equipped ${equippedDock!.code} (${equippedDock!.shortName}) · Click any ${equippedDock!.targetVariantLabel} slot to Genie-swap`}
@@ -2316,13 +2363,13 @@ export function RealityViewport360({
         </div>
       ) : null}
 
-      {/* GOOGLE CARBON SCULPTURAL macOS OS X GENIE CASSETTE DOCK — ALL 8 SYSTEM CASSETTES LIVE */}
-      {viewMode !== 'inside' && !isLive3DMode && (
+      {/* Sculptural macOS OS X Genie Cassette Dock — Shown in Plates Mode */}
+      {!hudHidden && viewMode !== 'inside' && !isLive3DMode && (
       <div
         data-testid="reality-macos-dock"
-        className="hidden sm:block absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[82%]"
+        className="hidden sm:block absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[66%] xl:max-w-[72%]"
       >
-        <div className="flex items-end gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-[18px] sm:rounded-[22px] bg-[#131314]/88 backdrop-blur-md border border-white/15 shadow-[0_14px_34px_rgba(0,0,0,0.55)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex items-end gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-[18px] sm:rounded-[22px] bg-[#0E0F10]/90 border border-white/14 shadow-[0_14px_34px_rgba(0,0,0,0.55)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {REALITY_DOCK_CASSETTES.map((item) => {
             const isEquipped = equippedDock?.code === item.code;
             const isBouncing = bouncingDockIdxs.includes(item.dockIndex);
